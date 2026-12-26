@@ -308,6 +308,11 @@ impl Ops {
         self.ops.iter().filter(|o| o.phase == OpPhase::Running).count()
     }
 
+    /// Whether the Explorer look shows the toolbar button: something runs, the flyout is open, a failure is unseen or an update waits.
+    pub fn wants_button(&self) -> bool {
+        self.open || self.unseen_failure || self.running() > 0 || matches!(crate::installer::state(), crate::installer::State::Ready(_))
+    }
+
     /// For a window that has no Status Center button of its own (the desktop): the newest running operation and the newest failure.
     #[cfg(any(windows, test))]
     pub fn glance(&self) -> Glance {
@@ -2630,7 +2635,7 @@ pub fn render_button(ops: &Entity<Ops>, p: &Palette, cx: &App) -> AnyElement {
         .active(|s| s.bg(p.pressed))
         .children(crate::transfer_view::ring_layer(&ring, ring_color, p.text, animate))
         .children(crate::transfer_view::pulse_layer(&ring, p.accent, animate))
-        .child(Icon::new(if unseen { L::CircleAlert } else { L::ListChecks }).size(icon::MD))
+        .child(crate::icons::system_icon(if unseen { L::CircleAlert } else { L::ListChecks }, icon::MD))
         .when(running == 0 && matches!(crate::installer::state(), crate::installer::State::Ready(_)), |d| {
             let dot = div().absolute().top(px(5.)).right(px(5.)).size(px(7.)).rounded_full().bg(p.accent);
             // a few seconds of pulse when it becomes ready (an endless one would keep drawing frames)

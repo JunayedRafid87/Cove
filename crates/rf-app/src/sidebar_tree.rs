@@ -1441,15 +1441,17 @@ impl Workspace {
     /// Adds the "Klasörler" section to the sidebar column (when the setting is on, the sidebar is not the rail) and the sidebar's own
     /// menu on a right click in it (the sidebar's rows that have a menu of their own keep it).
     pub(super) fn append_tree(&mut self, col: Stateful<Div>, cur: &Location, shown_elsewhere: bool, rail: bool, p: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
-        if rail {
-            return col;
-        }
-        // With the setting off the sidebar is exactly as it was: not even a handler is added.
-        let Some(view) = self.side_tree.view.clone().filter(|_| !self.side_tree.in_peek) else { return col };
-        let col = col.on_mouse_down(
-            MouseButton::Right,
-            cx.listener(|this, _: &MouseDownEvent, window, cx| this.sidebar_own_menu(window, cx)),
-        );
+        // The sidebar's own menu: in the Windows look always (it holds what has no row there), otherwise only with the tree on.
+        let tree = self.side_tree.view.clone().filter(|_| !rail && !self.side_tree.in_peek);
+        let col = if tree.is_some() || cx.global::<crate::settings::Settings>().windows_file_explorer_theme {
+            col.on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, _: &MouseDownEvent, window, cx| this.sidebar_own_menu(window, cx)),
+            )
+        } else {
+            col
+        };
+        let Some(view) = tree else { return col };
         let folded = self.tree_folded(cx);
         let heading = self.sidebar_fold(
             div().px_2().pt_3().pb_1().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(p.text_tertiary).child(t!("Klasörler")),
@@ -1576,6 +1578,43 @@ impl Workspace {
                 crate::settings::update(cx, |s| s.sidebar_tree_follow = !follow)
             })
             .checked(follow));
+        }
+        // what the Windows look's sidebar has no row for by default
+        let s = cx.global::<crate::settings::Settings>();
+        if s.windows_file_explorer_theme {
+            let hidden = s.sidebar_hidden.clone();
+            let libraries = s.show_libraries;
+            items.push(Item::Separator);
+            for (key, label, icon) in [("cloud", t!("Bulut ve Linux"), L::Cloud), ("tags", t!("Etiketler"), L::Tag)] {
+                let shown = !hidden.iter().any(|h| h == key);
+                items.push(
+                    Item::action(label, MenuIcon::Lucide(icon), move |_, cx| {
+                        crate::settings::update(cx, move |s| {
+                            s.sidebar_hidden.retain(|h| h != key);
+                            if shown {
+                                s.sidebar_hidden.push(key.to_string());
+                            }
+                        })
+                    })
+                    .checked(shown),
+                );
+            }
+            items.push(
+                Item::action(t!("Kütüphaneler"), MenuIcon::Lucide(L::Library), move |_, cx| {
+                    crate::settings::update(cx, |s| s.show_libraries = !libraries)
+                })
+                .checked(libraries),
+            );
+            items.push(Item::Separator);
+            if self.hd_installed {
+                let me = cx.entity().downgrade();
+                items.push(Item::action("hyperdownload", MenuIcon::Lucide(L::ArrowDownToLine), move |w, cx| {
+                    let _ = me.update(cx, |ws, cx| ws.navigate(Location::Downloads, w, cx));
+                }));
+            }
+            items.push(Item::action(t!("Ayarlar"), MenuIcon::Lucide(L::Settings), |w, cx| {
+                w.dispatch_action(Box::new(crate::actions::GoSettings), cx)
+            }));
         }
         crate::fluent_menu::show(Menu { quick: Vec::new(), items }, window.mouse_position(), window, cx);
     }

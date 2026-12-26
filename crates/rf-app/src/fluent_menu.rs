@@ -1223,7 +1223,8 @@ impl MenuView {
         let mut root: Vec<Item> = Vec::with_capacity(self.root.len() + items.len());
         for (i, it) in self.root.iter().enumerate() {
             match it {
-                Item::Sub { items: Sub::Pending { key: k, .. }, .. } if *k == key => {
+                // (a row with commands of its own, the Explorer look's "Show more options", keeps its submenu)
+                Item::Sub { items: Sub::Pending { key: k, fallback: None }, .. } if *k == key => {
                     at.get_or_insert(i);
                     root.extend(items.iter().cloned());
                 }
@@ -1250,7 +1251,8 @@ impl MenuView {
     /// Takes the lazy submenu `key` out of the menu for now: it is added at the end (after a line) when its items arrive and are not
     /// empty, and never shown when they are (issue 368: "Show more options" showed for a moment and then went).
     pub fn hold_back(&mut self, key: &'static str) {
-        let pos = self.root.iter().position(|it| matches!(it, Item::Sub { items: Sub::Pending { key: k, .. }, .. } if *k == key));
+        // (a row with commands of its own is never held back: they are there before the shell's)
+        let pos = self.root.iter().position(|it| matches!(it, Item::Sub { items: Sub::Pending { key: k, fallback: None }, .. } if *k == key));
         if let Some(ix) = pos {
             let mut root: Vec<Item> = self.root.iter().cloned().collect();
             let item = root.remove(ix);
@@ -1271,6 +1273,20 @@ impl MenuView {
             self.root_gen += 1;
             self.glides.borrow_mut().clear();
         }
+        // a row with commands of its own ("Show more options" in the Explorer look): what came joins below them
+        let own = self.root.iter().find_map(|it| match it {
+            Item::Sub { items: Sub::Pending { key: k, fallback: Some(f) }, .. } if *k == key && key == "more" => Some(f.clone()),
+            _ => None,
+        });
+        let p = match (p, own) {
+            (Pending::Ready(v), Some(f)) if !v.is_empty() => {
+                let mut all: Vec<Item> = f.iter().cloned().collect();
+                all.push(Item::Separator);
+                all.extend(v.iter().cloned());
+                Pending::Ready(Rc::new(without_stray_separators(all)))
+            }
+            (p, _) => p,
+        };
         self.pending.insert(key, p);
         // Nothing came for a submenu that has nothing else to show: its row goes, rather than opening on "No other options"
         // (issue 368: "Show more options" with nothing under it)
@@ -1936,7 +1952,11 @@ fn lucide_menu_icon(icon: L, explorer_context: bool, original_icons: bool, tint:
     #[cfg(target_os = "windows")]
     if explorer_context && !original_icons {
         if let Some(glyph) = crate::icons::windows_theme_icon_glyph(icon) {
-            return crate::icons::windows_theme_glyph(glyph, icon_size());
+            let glyph = crate::icons::windows_theme_glyph(glyph, icon_size());
+            return match tint {
+                Some(color) => div().text_color(color).child(glyph).into_any_element(),
+                None => glyph,
+            };
         }
     }
 

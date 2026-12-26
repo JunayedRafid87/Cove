@@ -5,7 +5,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use rf_ui::{Icon, IconName as L, tokens::icon};
+use rf_ui::{IconName as L, tokens::icon};
 use gpui::*;
 use rf_ui::{FluentBuilder as _, h_flex, v_flex};
 
@@ -59,7 +59,7 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
             .text_xs()
             .when(on, |d| d.bg(p.accent).text_color(p.accent_text))
             .when(!on, |d| d.bg(p.hover).hover(|s| s.bg(p.pressed)))
-            .child(Icon::new(icon).size(icon::XL))
+            .child(crate::icons::system_icon(icon, icon::XL))
             .child(label.to_string())
             .on_click(move |_, window, cx| {
                 let _ = w.update(cx, |v, cx| v.set_layout(m, st, cx));
@@ -157,10 +157,7 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
                     let _ = w.update(cx, |v, cx| v.set_layout_size(stop_value(i), cx));
                     window.refresh();
                 })
-                .child(
-                    Icon::new(if mode == ViewMode::Details { L::Rows3 } else { L::Image })
-                        .size(px(icon_size)),
-                )
+                .child(crate::icons::system_icon(if mode == ViewMode::Details { L::Rows3 } else { L::Image }, px(icon_size)))
         }));
 
     // ---- switches

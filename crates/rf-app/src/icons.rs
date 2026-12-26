@@ -20,6 +20,8 @@ pub struct RowIcons {
     previews: bool,
     windows: PlaceholderIconsPref,
     dark: bool,
+    /// The Explorer look on Windows: only the shell's own icons, nothing of ours while they load.
+    native: bool,
     /// The square the icons are drawn in (see [`row_icon_side`]).
     pub side: Pixels,
 }
@@ -53,12 +55,13 @@ mod row_icon_tests {
 
 impl RowIcons {
     pub fn new(settings: &Settings, dark: bool, row_h: Pixels) -> Self {
-        // (only a folder's row shows what is in it; a file's is its icon either way)
-        Self { previews: settings.thumbnails_for(true), windows: settings.windows_placeholder_icons, dark, side: row_icon_side(row_h) }
+        // (only a folder's row shows what is in it; a file's is its icon either way. File Explorer's rows show the plain folder.)
+        let explorer = settings.windows_file_explorer_theme;
+        Self { previews: !explorer && settings.thumbnails_for(true), windows: settings.windows_placeholder_icons, dark, native: cfg!(windows) && explorer, side: row_icon_side(row_h) }
     }
 
     fn fallback(&self, is_dir: bool, classify: impl FnOnce() -> Category) -> Option<Category> {
-        (!self.windows.applies(is_dir)).then(classify)
+        (!self.native && !self.windows.applies(is_dir)).then(classify)
     }
 
     /// Windows' own icon of a drive, once it has come (see `FolderView::drive_root`).
@@ -112,13 +115,42 @@ fn windows_theme_font_for_build(build: u32) -> &'static str {
 
 #[cfg(target_os = "windows")]
 pub fn windows_theme_font_family() -> &'static str {
-    windows_theme_font_for_build(rf_win::osver::build())
+    installed_icon_font().unwrap_or_else(|| windows_theme_font_for_build(rf_win::osver::build()))
+}
+
+/// The Windows icon font this PC really has: "Segoe Fluent Icons", else the older "Segoe MDL2 Assets", else `None`.
+/// Looked up once (Windows ships them as `SegoeIcons.ttf` and `segmdl2.ttf`).
+#[cfg(target_os = "windows")]
+fn installed_icon_font() -> Option<&'static str> {
+    static FONT: std::sync::OnceLock<Option<&'static str>> = std::sync::OnceLock::new();
+    *FONT.get_or_init(|| {
+        let fonts = Path::new(&std::env::var_os("WINDIR").unwrap_or_else(|| r"C:\Windows".into())).join("Fonts");
+        if windows_theme_font_for_build(rf_win::osver::build()) == "Segoe Fluent Icons" && fonts.join("SegoeIcons.ttf").is_file() {
+            Some("Segoe Fluent Icons")
+        } else {
+            fonts.join("segmdl2.ttf").is_file().then_some("Segoe MDL2 Assets")
+        }
+    })
+}
+
+/// `icon` as this PC draws it: Windows' own glyph in the Explorer look when the icon font is installed, else the bundled
+/// icon. Either takes the parent's text colour.
+pub fn system_icon(icon: L, size: Pixels) -> AnyElement {
+    #[cfg(target_os = "windows")]
+    if crate::settings::windows_file_explorer_theme()
+        && installed_icon_font().is_some()
+        && let Some(glyph) = windows_theme_icon_glyph(icon)
+    {
+        return windows_theme_glyph(glyph, size);
+    }
+    Icon::new(icon).size(size).into_any_element()
 }
 
 #[cfg(target_os = "windows")]
 pub fn windows_theme_glyph(glyph: &'static str, size: Pixels) -> AnyElement {
     div()
         .size(size)
+        .flex_shrink_0()
         .flex()
         .items_center()
         .justify_center()
@@ -132,6 +164,86 @@ pub fn windows_theme_glyph(glyph: &'static str, size: Pixels) -> AnyElement {
 #[cfg(any(windows, test))]
 pub fn windows_theme_icon_glyph(icon: L) -> Option<&'static str> {
     Some(match icon {
+        L::ArrowUp => "\u{E74A}",
+        L::ArrowDown => "\u{E74B}",
+        L::ArrowDownToLine | L::Download | L::FileDown | L::FolderDown => "\u{E896}",
+        L::Upload => "\u{E898}",
+        L::ArrowLeftRight => "\u{E8AB}",
+        L::ChevronUp => "\u{E70E}",
+        L::ChevronLeft => "\u{E76B}",
+        L::ChevronRight => "\u{E76C}",
+        L::Search => "\u{E721}",
+        L::Settings | L::Settings2 | L::Cog => "\u{E713}",
+        L::Star => "\u{E734}",
+        L::Heart => "\u{EB51}",
+        L::Folder => "\u{E8B7}",
+        L::FolderOpen => "\u{E838}",
+        L::FolderOutput => "\u{E8DE}",
+        L::FolderUp => "\u{E74A}",
+        L::HardDrive => "\u{EDA2}",
+        L::Usb => "\u{E88E}",
+        L::Disc3 => "\u{E958}",
+        L::Eject => "\u{F847}",
+        L::Network => "\u{E968}",
+        L::Monitor => "\u{E7F4}",
+        L::Cloud => "\u{E753}",
+        L::Globe => "\u{E774}",
+        L::Link => "\u{E71B}",
+        L::Library => "\u{E8F1}",
+        L::Bookmark => "\u{E8A4}",
+        L::Tag => "\u{E8EC}",
+        L::Pin => "\u{E718}",
+        L::PinOff => "\u{E77A}",
+        L::Clock => "\u{E823}",
+        L::Calendar | L::CalendarDays | L::CalendarClock => "\u{E787}",
+        L::AppWindow => "\u{ECAA}",
+        L::Archive | L::FileArchive => "\u{F012}",
+        L::Package => "\u{E7B8}",
+        L::File => "\u{E7C3}",
+        L::FileText => "\u{E8A5}",
+        L::FileImage | L::Image => "\u{E8B9}",
+        L::Images => "\u{EB9F}",
+        L::FileMusic | L::Music => "\u{EC4F}",
+        L::FileVideoCamera | L::Video => "\u{E714}",
+        L::Camera => "\u{E722}",
+        L::FileCode | L::Code => "\u{E943}",
+        L::FileType | L::Type => "\u{E8D2}",
+        L::FilePen | L::Pencil | L::PencilLine => "\u{E70F}",
+        L::SquareTerminal | L::Terminal | L::SquareChevronRight => "\u{E756}",
+        L::ChartPie => "\u{EB05}",
+        L::SquareArrowOutUpRight | L::ExternalLink => "\u{E8A7}",
+        L::Send => "\u{E724}",
+        L::Save => "\u{E74E}",
+        L::Printer => "\u{E749}",
+        L::Play => "\u{E768}",
+        L::Pause => "\u{E769}",
+        L::RefreshCw => "\u{E72C}",
+        L::X => "\u{E711}",
+        L::Minus => "\u{E738}",
+        L::Check => "\u{E73E}",
+        L::ListChecks => "\u{E9D5}",
+        L::Square => "\u{E739}",
+        L::SquareCheck => "\u{E73A}",
+        L::SquarePlus => "\u{E710}",
+        L::Info => "\u{E946}",
+        L::TriangleAlert => "\u{E7BA}",
+        L::CircleAlert => "\u{E783}",
+        L::CircleCheck => "\u{E930}",
+        L::CircleX => "\u{EA39}",
+        L::Lock => "\u{E72E}",
+        L::LockOpen => "\u{E785}",
+        L::ShieldCheck => "\u{EA18}",
+        L::List => "\u{E8FD}",
+        L::TextAlignJustify => "\u{EA37}",
+        L::PanelLeft => "\u{E90C}",
+        L::PanelBottom => "\u{E90E}",
+        L::Maximize2 | L::Maximize => "\u{E740}",
+        L::Menu => "\u{E700}",
+        L::User => "\u{E77B}",
+        L::Users => "\u{E716}",
+        L::Zap => "\u{E945}",
+        L::ZoomIn => "\u{E8A3}",
+        L::ZoomOut => "\u{E71F}",
         L::ArrowLeft => "\u{E72B}",
         L::ArrowRight => "\u{E72A}",
         L::ArrowDownUp | L::ArrowUpDown => "\u{E8CB}",
@@ -205,18 +317,119 @@ mod windows_theme_tests {
     }
 
     #[test]
+    fn navigation_places_and_menus_use_windows_glyphs() {
+        use rf_ui::IconName as L;
+
+        for (icon, glyph) in [
+            (L::ArrowUp, "\u{E74A}"),
+            (L::ArrowDown, "\u{E74B}"),
+            (L::ArrowDownToLine, "\u{E896}"),
+            (L::Download, "\u{E896}"),
+            (L::FileDown, "\u{E896}"),
+            (L::FolderDown, "\u{E896}"),
+            (L::Upload, "\u{E898}"),
+            (L::ArrowLeftRight, "\u{E8AB}"),
+            (L::ChevronUp, "\u{E70E}"),
+            (L::ChevronLeft, "\u{E76B}"),
+            (L::ChevronRight, "\u{E76C}"),
+            (L::Search, "\u{E721}"),
+            (L::Settings, "\u{E713}"),
+            (L::Settings2, "\u{E713}"),
+            (L::Cog, "\u{E713}"),
+            (L::Star, "\u{E734}"),
+            (L::Heart, "\u{EB51}"),
+            (L::Folder, "\u{E8B7}"),
+            (L::FolderOpen, "\u{E838}"),
+            (L::FolderOutput, "\u{E8DE}"),
+            (L::FolderUp, "\u{E74A}"),
+            (L::HardDrive, "\u{EDA2}"),
+            (L::Usb, "\u{E88E}"),
+            (L::Disc3, "\u{E958}"),
+            (L::Eject, "\u{F847}"),
+            (L::Network, "\u{E968}"),
+            (L::Monitor, "\u{E7F4}"),
+            (L::Cloud, "\u{E753}"),
+            (L::Globe, "\u{E774}"),
+            (L::Link, "\u{E71B}"),
+            (L::Library, "\u{E8F1}"),
+            (L::Bookmark, "\u{E8A4}"),
+            (L::Tag, "\u{E8EC}"),
+            (L::Pin, "\u{E718}"),
+            (L::PinOff, "\u{E77A}"),
+            (L::Clock, "\u{E823}"),
+            (L::Calendar, "\u{E787}"),
+            (L::CalendarDays, "\u{E787}"),
+            (L::CalendarClock, "\u{E787}"),
+            (L::AppWindow, "\u{ECAA}"),
+            (L::Archive, "\u{F012}"),
+            (L::FileArchive, "\u{F012}"),
+            (L::Package, "\u{E7B8}"),
+            (L::File, "\u{E7C3}"),
+            (L::FileText, "\u{E8A5}"),
+            (L::FileImage, "\u{E8B9}"),
+            (L::Image, "\u{E8B9}"),
+            (L::Images, "\u{EB9F}"),
+            (L::FileMusic, "\u{EC4F}"),
+            (L::Music, "\u{EC4F}"),
+            (L::FileVideoCamera, "\u{E714}"),
+            (L::Video, "\u{E714}"),
+            (L::Camera, "\u{E722}"),
+            (L::FileCode, "\u{E943}"),
+            (L::Code, "\u{E943}"),
+            (L::FileType, "\u{E8D2}"),
+            (L::Type, "\u{E8D2}"),
+            (L::FilePen, "\u{E70F}"),
+            (L::Pencil, "\u{E70F}"),
+            (L::PencilLine, "\u{E70F}"),
+            (L::SquareTerminal, "\u{E756}"),
+            (L::Terminal, "\u{E756}"),
+            (L::SquareChevronRight, "\u{E756}"),
+            (L::ChartPie, "\u{EB05}"),
+            (L::SquareArrowOutUpRight, "\u{E8A7}"),
+            (L::ExternalLink, "\u{E8A7}"),
+            (L::Send, "\u{E724}"),
+            (L::Save, "\u{E74E}"),
+            (L::Printer, "\u{E749}"),
+            (L::Play, "\u{E768}"),
+            (L::Pause, "\u{E769}"),
+            (L::RefreshCw, "\u{E72C}"),
+            (L::X, "\u{E711}"),
+            (L::Minus, "\u{E738}"),
+            (L::Check, "\u{E73E}"),
+            (L::ListChecks, "\u{E9D5}"),
+            (L::Square, "\u{E739}"),
+            (L::SquareCheck, "\u{E73A}"),
+            (L::SquarePlus, "\u{E710}"),
+            (L::Info, "\u{E946}"),
+            (L::TriangleAlert, "\u{E7BA}"),
+            (L::CircleAlert, "\u{E783}"),
+            (L::CircleCheck, "\u{E930}"),
+            (L::CircleX, "\u{EA39}"),
+            (L::Lock, "\u{E72E}"),
+            (L::LockOpen, "\u{E785}"),
+            (L::ShieldCheck, "\u{EA18}"),
+            (L::List, "\u{E8FD}"),
+            (L::TextAlignJustify, "\u{EA37}"),
+            (L::PanelLeft, "\u{E90C}"),
+            (L::PanelBottom, "\u{E90E}"),
+            (L::Maximize2, "\u{E740}"),
+            (L::Maximize, "\u{E740}"),
+            (L::Menu, "\u{E700}"),
+            (L::User, "\u{E77B}"),
+            (L::Users, "\u{E716}"),
+            (L::Zap, "\u{E945}"),
+            (L::ZoomIn, "\u{E8A3}"),
+            (L::ZoomOut, "\u{E71F}"),
+        ] {
+            assert_eq!(windows_theme_icon_glyph(icon), Some(glyph), "{}", icon.path());
+        }
+    }
+
+    #[test]
     fn other_icons_keep_the_program_default() {
         use rf_ui::IconName as L;
 
-        for icon in [
-            L::Archive,
-            L::ChartPie,
-            L::Link,
-            L::Search,
-            L::Settings,
-            L::SquareTerminal,
-            L::Star,
-        ] {
+        for icon in [L::Coffee, L::GitBranch, L::PawPrint, L::Trophy, L::Columns3, L::Snowflake] {
             assert_eq!(windows_theme_icon_glyph(icon), None, "{}", icon.path());
         }
     }
@@ -426,7 +639,7 @@ mod category_tests {
             (P::Files, Some(Category::Folder), None),
             (P::All, None, None),
         ] {
-            let rows = RowIcons { previews: true, windows, dark: false, side: gpui::px(16.) };
+            let rows = RowIcons { previews: true, windows, dark: false, native: false, side: gpui::px(16.) };
             assert_eq!(rows.fallback(true, || folder.expect("unexpected folder lookup")), folder);
             assert_eq!(rows.fallback(false, || file.expect("unexpected file probe")), file);
         }

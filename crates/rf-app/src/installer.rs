@@ -13,6 +13,9 @@ use velopack::{VelopackAsset, VelopackAssetFeed};
 use velopack::{UpdateCheck, UpdateInfo, UpdateManager, VelopackApp};
 
 pub const REPO: &str = "https://github.com/gelenmedya/rustyfiles";
+/// Cove never updates itself: the releases above are Rusty Files', and applying one would replace Cove. The About page links to
+/// Cove's own releases instead.
+pub const UPDATES: bool = false;
 /// Where the nightly builds are published. A repository of their own: an installed copy reads only the ten newest releases of
 /// [`REPO`], so a build a day there would push the stable release out of that list (and be announced everywhere a release is).
 const NIGHTLY_REPO: &str = "https://github.com/gelenmedya/rustyfiles-nightly";
@@ -64,7 +67,7 @@ pub fn startup() {
     let dismissed = crate::settings::Settings::dismissed_update_only();
     let pending = dismissed.as_ref().and_then(|_| manager()).and_then(|um| um.get_update_pending_restart()).map(|asset| asset.Version);
     VelopackApp::build()
-        .set_auto_apply_on_startup(applies_update_at_start(first.as_deref(), rf_win::package::is_packaged(), pending.as_deref(), dismissed.as_deref()))
+        .set_auto_apply_on_startup(UPDATES && applies_update_at_start(first.as_deref(), rf_win::package::is_packaged(), pending.as_deref(), dismissed.as_deref()))
         // (an install registers nothing new by itself: what a new install may take over is asked in its first window, `ask_first_start`)
         .on_after_install_fast_callback(|_| after_install_or_update())
         .on_after_update_fast_callback(|_| {
@@ -365,6 +368,9 @@ pub fn is_beta(version: &str) -> bool {
 }
 
 fn manager() -> Option<UpdateManager> {
+    if !UPDATES {
+        return None;
+    }
     // a beta or nightly copy follows at least its own channel (`UpdateChannel::effective`); pre-releases are asked for
     // whenever the channel is not Stable, and the feed is then narrowed to the channel's own releases
     let channel = update_channel().effective(env!("CARGO_PKG_VERSION"));
@@ -537,6 +543,10 @@ fn check_with(download: bool, quiet: bool) {
     if std::env::var_os("RUSTYFILES_FAKE_UPDATE").is_some() {
         return fake_check(download);
     }
+    if !UPDATES {
+        set(State::NotInstalled);
+        return;
+    }
     // the Store edition is the Store's to update (its policy: no updates of its own): asked whether the Store has one
     if rf_win::package::is_packaged() {
         if !quiet {
@@ -682,6 +692,9 @@ fn fetch(um: &UpdateManager, info: UpdateInfo) {
 pub fn spawn_checks(cx: &mut gpui::App, changed: impl Fn(&mut gpui::App) + 'static) {
     // test copies don't look for updates, unless they fake one (RUSTYFILES_FAKE_UPDATE)
     let fake = std::env::var_os("RUSTYFILES_FAKE_UPDATE").is_some();
+    if !UPDATES && !fake {
+        return;
+    }
     // the Store edition: the Store updates it, the checks below ask the Store (asked first, so that a test copy of the package says
     // so too)
     if rf_win::package::is_packaged() && !fake {
@@ -783,10 +796,9 @@ pub fn restart_to_update() {
     }
 }
 
-/// The one-time "star it on GitHub" strip: after a week and 30 starts, until answered.
-pub fn star_due(s: &crate::settings::Settings) -> bool {
-    let now = chrono::Utc::now().timestamp_millis();
-    !s.star_asked && s.first_start_ms > 0 && s.starts >= 30 && now - s.first_start_ms >= 7 * 24 * 3600 * 1000
+/// The "star it on GitHub" strip: Cove asks for nothing, so it is never due.
+pub fn star_due(_s: &crate::settings::Settings) -> bool {
+    false
 }
 
 /// Where a coffee is bought (the README's button).
@@ -794,32 +806,9 @@ pub const DONATE: &str = "https://www.buymeacoffee.com/ozerguzel";
 
 const DAY_MS: i64 = 24 * 3600 * 1000;
 
-/// The "buy me a coffee" strip: after two weeks and 40 starts, then again some weeks after each
-/// answer, until turned off. Never on the same day as the star strip.
-pub fn donate_due(s: &crate::settings::Settings) -> bool {
-    donate_due_at(s, chrono::Utc::now().timestamp_millis())
-}
-
-fn donate_due_at(s: &crate::settings::Settings, now: i64) -> bool {
-    if s.donate_never || star_due(s) || s.first_start_ms == 0 {
-        return false;
-    }
-    if s.starts < 40 {
-        return stuck_count_due(s, now);
-    }
-    let first = s.first_start_ms + 14 * DAY_MS;
-    now >= first.max(s.donate_next_ms)
-}
-
-/// An install from before this had a count of starts that stood still while it ran in the background (`count_window_from_none`
-/// has the reason): 2026-12-20, about when that was fixed.
-const COUNT_FIXED_MS: i64 = 1_797_724_800_000;
-
-/// The coffee strip for an install whose count stood still: it runs in the background, is two weeks old, was never shown the strip
-/// and could not reach the 40 starts. It gets the strip once without them (the user, 2026-12-19); after its answer the usual rule
-/// holds, with a count that moves again. An install made after the fix is not one of these.
-fn stuck_count_due(s: &crate::settings::Settings, now: i64) -> bool {
-    s.donate_seen == 0 && s.run_in_background && s.first_start_ms < COUNT_FIXED_MS && now >= s.first_start_ms + 14 * DAY_MS
+/// The "buy me a coffee" strip: Cove asks for nothing, so it is never due.
+pub fn donate_due(_s: &crate::settings::Settings) -> bool {
+    false
 }
 
 /// How long the strip stays away after an answer: longer after a coffee than after "later".
@@ -997,31 +986,6 @@ mod tests {
         assert_eq!(build_stamp(&when), "2026.10.26 07:33");
     }
 
-    /// An install whose count of starts stood still in the background gets the coffee strip once without the 40 starts.
-    #[test]
-    fn an_install_with_a_stuck_count_gets_the_coffee_strip_once() {
-        let fixed = super::COUNT_FIXED_MS;
-        let mut s = crate::settings::Settings::default();
-        s.star_asked = true;
-        s.run_in_background = true;
-        s.starts = 3;
-        s.first_start_ms = fixed - 20 * DAY_MS;
-        assert!(super::donate_due_at(&s, fixed), "two weeks old, in the background, never shown");
-        assert!(!super::donate_due_at(&s, s.first_start_ms + 13 * DAY_MS), "not two weeks yet");
-        // answered: the usual rule from here (40 starts, and the wait after the answer)
-        s.donate_seen = 1;
-        assert!(!super::donate_due_at(&s, fixed));
-        s.donate_seen = 0;
-        s.run_in_background = false;
-        assert!(!super::donate_due_at(&s, fixed), "its count always moved");
-        s.run_in_background = true;
-        s.first_start_ms = fixed + DAY_MS;
-        assert!(!super::donate_due_at(&s, fixed + 30 * DAY_MS), "installed after the fix: counts as everyone");
-        s.first_start_ms = fixed - 20 * DAY_MS;
-        s.donate_never = true;
-        assert!(!super::donate_due_at(&s, fixed));
-    }
-
     /// A window that comes up from nothing is a start for the strips' count, except the window of a start already counted and
     /// anything in a test copy.
     #[test]
@@ -1133,52 +1097,13 @@ mod tests {
     }
 
     #[test]
-    fn coffee_strip_now_and_then() {
-        let now = chrono::Utc::now().timestamp_millis();
+    fn cove_never_asks_for_a_star_or_a_coffee() {
         let mut s = crate::settings::Settings::default();
-        // (a copy that does not run in the background: its count of starts always moved)
-        s.run_in_background = false;
-        s.star_asked = true;
-        s.first_start_ms = now - 15 * DAY_MS;
-        s.starts = 39;
-        assert!(!donate_due(&s)); // too few starts
-        s.starts = 40;
-        assert!(donate_due(&s));
-        s.first_start_ms = now - 13 * DAY_MS;
-        assert!(!donate_due(&s)); // not two weeks yet
-        s.first_start_ms = now - 15 * DAY_MS;
+        s.first_start_ms = chrono::Utc::now().timestamp_millis() - 60 * DAY_MS;
+        s.starts = 100;
+        assert!(!star_due(&s) && !donate_due(&s));
         donate_answered(&mut s, false);
-        assert!(!donate_due(&s) && s.donate_seen == 1); // "later": a month away
-        s.donate_next_ms = now - 1;
-        assert!(donate_due(&s));
-        donate_answered(&mut s, true);
-        assert!(s.donate_next_ms - now >= 119 * DAY_MS); // after a coffee: four months
-        s.donate_next_ms = 0;
-        s.donate_never = true;
-        assert!(!donate_due(&s));
-        // never together with the star strip
-        let mut t = crate::settings::Settings::default();
-        t.first_start_ms = now - 15 * DAY_MS;
-        t.starts = 50;
-        assert!(star_due(&t) && !donate_due(&t));
-    }
-
-    #[test]
-    fn star_strip_waits_a_week_and_30_starts() {
-        let now = chrono::Utc::now().timestamp_millis();
-        let week = 7 * 24 * 3600 * 1000;
-        let mut s = crate::settings::Settings::default();
-        assert!(!star_due(&s)); // never started
-        s.first_start_ms = now - week - 1;
-        s.starts = 29;
-        assert!(!star_due(&s));
-        s.starts = 30;
-        assert!(star_due(&s));
-        s.first_start_ms = now - week + 60_000;
-        assert!(!star_due(&s)); // not a week yet
-        s.first_start_ms = now - week - 1;
-        s.star_asked = true;
-        assert!(!star_due(&s));
+        assert_eq!(s.donate_seen, 1);
     }
 }
 

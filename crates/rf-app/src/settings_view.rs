@@ -622,7 +622,6 @@ fn no_results(p: &Palette, all: &[Found], query: &str) -> Vec<AnyElement> {
             );
         }
     }
-    rows.push(link_row(p, "set-found-discord", L::Users, t!("Discord'da sorun"), None, |_, _| open_url(DISCORD_URL)));
     // (Windows' catalogue is read once in the background: until then there is nothing to show, and the next keystroke has it)
     let windows: Vec<crate::quick_search::Item> = crate::settings_rows::find(&crate::quick_search::fold(query), &|_| 0).into_iter().take(3).collect();
     if windows.is_empty() {
@@ -4623,6 +4622,8 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 |s, v| s.theme = v,
             ))
             .into_any_element()),
+        // (the material right under the theme: the two things people change first)
+        (ag(AppearanceGroup::Theme), backdrop_card(p, s)),
         (ag(AppearanceGroup::Theme), card(
             p,
             L::Image,
@@ -4644,7 +4645,6 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         // Look and feel › Glass and transparency (design 1.2.2, M15): where glass is, then the window's and the menus' materials,
         // then the HyperGlass sliders (the Dock's glass rows follow from the Dock's table, `dock_page::Section::Glass`)
         (ag(AppearanceGroup::Glass), glass_preset_card(p, s)),
-        (ag(AppearanceGroup::Glass), backdrop_card(p, s)),
         (ag(AppearanceGroup::Glass), card(
             p,
             L::Layers,
@@ -5284,6 +5284,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     // Sidebar, Toolbar and right-click menu pages. The File Explorer look has them anyway: there they are dimmed and say so (they
     // were left out, and people did not find them again)
     let explorer_look = s.windows_file_explorer_theme;
+    let before_icons = v.len();
     let in_explorer_look = |row: AnyElement| if explorer_look { inert_with_line(p, 50., t!("Dosya Gezgini görünümünde zaten açık."), row) } else { row };
     // the sidebar's rows and the tabs with Windows' own pictures, as the Explorer look has them (issue 1211)
     v.push((ag(AppearanceGroup::WinIcons), in_explorer_look(card(
@@ -5311,6 +5312,9 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         Some(t!("Sağ tık menülerinde Windows Dosya Gezgini'nin simgeleri, görünümün geri kalanı değişmeden")),
         sw("menu-win-icons", p, s.menu_windows_icons, |s, v| s.menu_windows_icons = v),
     ))));
+    if explorer_look && !collecting() {
+        v.truncate(before_icons);
+    }
     let hidden = s.sidebar_hidden.clone();
     let libs = s.show_libraries;
     let user_folders = s.sidebar_user_folders;
@@ -5577,6 +5581,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                     continue;
                 }
                 let Some((key, id, label, optional)) = button_of(name) else { continue };
+                let optional = optional || crate::toolbar_layout::in_more_by_default(key, explorer);
                 let controls = h_flex().gap_2().items_center().child(look_box(key)).child(arrows(i)).child(shown_switch(key, id, optional));
                 rows.push(sub_icon(&pp, toolbar_icon_of(key), crate::i18n::t(label), None, controls.into_any_element()));
             }
@@ -5584,6 +5589,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             let right = crate::toolbar_layout::right_order(&s.toolbar_right_order, explorer);
             for (i, key) in right.iter().enumerate() {
                 let Some((key, id, label, optional)) = button_of(key) else { continue };
+                let optional = optional || crate::toolbar_layout::in_more_by_default(key, explorer);
                 let (up, down) = (right.clone(), right.clone());
                 let set_right = |o: Vec<String>, cx: &mut App| settings::update(cx, move |s| s.toolbar_right_order = o);
                 let arrows = h_flex()
@@ -5612,7 +5618,8 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 }),
             ));
             // the button that folds the groups, at the right of the bar while the list is in groups (issue 4637)
-            let groups_shown = !bar_hidden.iter().any(|k| k == "groups");
+            let groups_optional = crate::toolbar_layout::in_more_by_default("groups", explorer);
+            let groups_shown = if groups_optional { bar_extra.iter().any(|k| k == "groups") } else { !bar_hidden.iter().any(|k| k == "groups") };
             rows.push(sub_icon(
                 &pp,
                 L::ChevronsDownUp,
@@ -5620,9 +5627,10 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 Some(t!("Liste gruplara ayrılınca araç çubuğunun sağında görünür")),
                 switch("tb-groups", &pp, groups_shown, move |_, cx| {
                     settings::update(cx, |s| {
-                        s.toolbar_hidden.retain(|k| k != "groups");
-                        if groups_shown {
-                            s.toolbar_hidden.push("groups".to_string());
+                        let list = if groups_optional { &mut s.toolbar_extra } else { &mut s.toolbar_hidden };
+                        list.retain(|k| k != "groups");
+                        if groups_shown != groups_optional {
+                            list.push("groups".to_string());
                         }
                     })
                 }),
@@ -9007,8 +9015,8 @@ fn privacy(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     let wide = crate::look::config::get(cx).look_system_wide;
     // (the page, the title its row is marked by, if it has one there, the title shown, and the state or what it does)
     let rows: Vec<(Sub, Option<&'static str>, &'static str, String)> = vec![
-        (Sub::Updates, Some("Güncellemeleri kendiliğinden denetle ve indir"), t!("Güncellemeleri kendiliğinden denetle ve indir"), format!("{} · GitHub", on(s.auto_update))),
-        (Sub::Addons, None, t!("Eklenti listesi"), t!("Bir eklenti kuruluyken 6 saatte bir, eklenti mağazası açılınca da okunur").to_string()),
+        (Sub::Updates, Some("Güncellemeleri kendiliğinden denetle ve indir"), t!("Güncellemeleri kendiliğinden denetle ve indir"), crate::i18n::tx("Cove does not check for updates", "Cove does not check for updates").to_string()),
+        (Sub::Addons, None, t!("Eklenti listesi"), crate::i18n::tx("Read only when the add-on store is opened", "Read only when the add-on store is opened").to_string()),
         // (addons_page::load_stats: the stars and downloads of each add-on's repository, asked of api.github.com when kept ones are
         // older than 12 hours)
         (Sub::Addons, None, t!("Eklentilerin yıldız ve indirme sayıları"), t!("Eklenti mağazası açılınca GitHub'dan okunur, en çok 12 saatte bir").to_string()),
@@ -9101,6 +9109,15 @@ pub(crate) fn update_channels() -> Vec<(crate::settings::UpdateChannel, String)>
 /// Update status and the button that fits it (Settings → About).
 fn update_card(p: &Palette, s: &Settings) -> AnyElement {
     use crate::installer::State;
+    if !crate::installer::UPDATES {
+        return card(
+            p,
+            L::RefreshCw,
+            t!("Güncellemeler"),
+            Some(crate::i18n::tx("Cove does not update itself. New versions are on its releases page.", "Cove does not update itself. New versions are on its releases page.")),
+            button("upd-web", p, t!("Sürümler sayfası"), |_, _| open_url(RELEASES_URL)),
+        );
+    }
     let state = crate::installer::state();
     let text = match &state {
         State::NotInstalled => t!("Bu kopya kurulum programıyla kurulmadı: güncellemeleri GitHub'dan indirin.").to_string(),
@@ -9356,10 +9373,9 @@ fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
         }),
         link_row(p, "gh-idea", L::Sparkles, t!("Öneride bulun"), None, |_, _| open_url(IDEAS_URL)),
         link_row(p, "gh-notes", L::ScrollText, t!("Sürüm notları"), None, |_, _| open_url(RELEASES_URL)),
-        // Cove is a changed copy: the credit and the support go to the project it is made from, under its own name.
+        // Cove is a changed copy: the credit goes to the project it is made from, under its own name.
         section(p, "Made from rustyfiles"),
         link_row(p, "original", L::FolderOpen, "rustyfiles", Some("The original, by Özer Güzel (gelenmedya). MIT license."), |_, _| open_url(ORIGINAL_URL)),
-        link_row(p, "coffee", L::Coffee, "Buy the original's developer a coffee", None, |_, _| open_url(crate::installer::DONATE)),
         div()
             .px_1()
             .text_xs()
@@ -9444,27 +9460,14 @@ fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
         ),
         ]
     };
-    v.extend(own_updates);
+    // (Cove does not update itself: the switches stay, dimmed, so that old settings are still seen)
+    v.extend(own_updates.into_iter().map(|row| {
+        if crate::installer::UPDATES { row } else { inert_with_line(p, 50., crate::i18n::tx("Cove does not update itself.", "Cove does not update itself."), row) }
+    }));
     v.push(skipped_update_card(p, &s));
-    // The "What's new" tab after an update: its switch (on by default), and a row that opens the page of this version again when it has one
-    v.push(card(
-        p,
-        L::Sparkles,
-        t!("Güncellemeden sonra yenilikleri göster"),
-        Some(t!("Güncellemeden sonra açılan ilk pencerede, yeni sürümün getirdiklerini anlatan bir sekme bir kez açılır.")),
-        sw("whats-new", p, s.show_whats_new, |s, v| s.show_whats_new = v),
-    ));
-    // About and help › Help and tips (design 1.12): what's new in this version and the folder of the log and the settings, after
+    // About and help › Help and tips (design 1.12): the folder of the log and the settings, after
     // Quick setup and the tips
     part_at(v.len(), Sub::GeneralStartup);
-    if crate::whats_new::has_page_for_running_version() {
-        // (deferred: this click runs inside the window's update, which the workspace's own window update cannot nest in)
-        v.push(link_row(p, "whats-new-open", L::Sparkles, t!("Yenilikler"), Some(t!("Bu sürümde neler yeni, bir sekmede.")), |_, cx| {
-            cx.defer(|cx| {
-                crate::workspace::show_whats_new(cx);
-            });
-        }));
-    }
     // in rustyfiles itself: it is a file manager, and the folder opened in File Explorer even with rustyfiles as the default
     // one (issue 1163)
     v.push(link_row(p, "open-log", L::FolderOpen, t!("Kayıt ve ayar klasörünü aç"), settings::app_dir().map(|d| d.display().to_string()).as_deref(), |_, cx| {

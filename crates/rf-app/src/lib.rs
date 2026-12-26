@@ -2144,8 +2144,9 @@ pub fn main() {
                 addons::sync_start_entries();
             });
         }
-        // DirectLook ayrı süreç: önceden başlatılır ki ilk Boşluk beklemesin (testlerde değil)
-        if cx.global::<settings::Settings>().directlook_enabled && std::env::var_os("RUSTYFILES_MULTI_INSTANCE").is_none() && !bar_preview && !elevated_one_shot {
+        // DirectLook is a process of its own: started here only when it has work without a preview being asked for (Space in
+        // Explorer and on the desktop). Otherwise the first Space starts it.
+        if cx.global::<settings::Settings>().directlook_enabled && std::env::var_os("RUSTYFILES_MULTI_INSTANCE").is_none() && !bar_preview && !elevated_one_shot && look::config::LookSettings::load().stays_alone() {
             look::ipc::send(look::ipc::Msg::Wake, true);
         }
         // "Safely remove" / eject: let go of a drive when Windows asks (see rf_win::removal)

@@ -618,8 +618,9 @@ impl FolderView {
             if mp.open_in_new_tab {
                 let run = act(me, move |_, _, cx| cx.emit(FolderEvent::OpenInNewTab(Location::Path(a.clone()))));
                 // With "Open in new tab in background" also shown, both are rows, so the background one sits right below its sibling.
+                // (the Explorer look lists it as a row of its own, as File Explorer does)
                 match open_row {
-                    Some(ix) if !mp.open_in_background_tab => {
+                    Some(ix) if !mp.open_in_background_tab && !explorer_theme => {
                         v[ix] = v[ix].clone().side(L::SquarePlus, t!("Yeni sekmede aç"), false, run)
                     }
                     _ => v.push(Item::action(t!("Yeni sekmede aç"), icon(L::SquarePlus), run).hint(crate::keymap_editor::menu_keys("Shift+Enter", cx))),
@@ -655,16 +656,6 @@ impl FolderView {
                 click: None,
             });
         }
-        if explorer_theme && (crate::ops::cloud_clipboard() || rf_win::clipboard::can_paste()) {
-            v.push(
-                Item::action(
-                    t!("Yapıştır"),
-                    icon(L::ClipboardPaste),
-                    act(me, |v, w, cx| if v.selected_is_single_dir() { v.paste_into_selected(w, cx) } else { v.paste(w, cx) }),
-                )
-                .hint(crate::keymap_editor::menu_keys("Ctrl+V", cx)),
-            );
-        }
         // Explorer's "Send to" in the first menu (issue 117): its entries come with the shell's items (see `show_context_menu`)
         if send_to_fits(items, cx) {
             v.push(Item::Sub { hint: None, mnemonic: None, label: t!("Gönder").into(), icon: icon(L::Send), items: Sub::Pending { key: "sendto", fallback: None }, click: None });
@@ -678,13 +669,17 @@ impl FolderView {
         if mp.copy_path {
             // the same in quotation marks, as File Explorer's "Copy as path" gives it, beside the row (discussion 1033: pasting into a
             // terminal a path with a space in it; Ctrl+Alt+C did it already, but nothing in the menu said so)
-            v.push(
+            v.push(if explorer_theme {
+                // File Explorer's "Copy as path" quotes; Ctrl+Shift+C copies the plain path
+                Item::action(crate::i18n::tx("Yol olarak kopyala", "Copy as path"), icon(L::ClipboardCopy), act(me, |v, _, cx| v.copy_path_with(true, cx)))
+                    .hint(crate::keymap_editor::menu_keys("Ctrl+Alt+C", cx))
+            } else {
                 Item::action(t!("Öğe yolunu kopyala"), icon(L::ClipboardCopy), act(me, |v, _, cx| v.copy_path(cx)))
                     .hint(crate::keymap_editor::menu_keys("Ctrl+Shift+C", cx))
                     .side(L::Quote, t!("Tırnak içinde kopyala"), false, act(me, |v, _, cx| v.copy_path_with(true, cx)))
                     // (its keys apart from its name: as a row of its own they go to the shortcut column, issue 1400)
-                    .side_keys("Ctrl+Alt+C"),
-            );
+                    .side_keys("Ctrl+Alt+C")
+            });
             if mp.copy_name {
                 let mut row = Item::action(t!("Adı kopyala"), icon(L::ClipboardCopy), act(me, |v, _, cx| v.copy_names(false, cx)));
                 if has_files {
@@ -931,7 +926,11 @@ impl FolderView {
         }
         let extract_from = v.len();
         if mp.compress && !items.is_empty() && items.iter().all(|p| rf_archive::is_supported(p)) {
-            v.push(extract_item(items, cx));
+            let mut row = extract_item(items, cx);
+            if explorer_theme && let Item::Sub { label, .. } = &mut row {
+                *label = crate::i18n::tx("Tümünü çıkar", "Extract all").into();
+            }
+            v.push(row);
         }
         raise(&mut v, extract_from, &mut type_at);
         // in a tag's view: take that tag off here, without going to the item's folder (issue 469)
@@ -1033,14 +1032,68 @@ impl FolderView {
         }
         let mut quick = self.quick_clipboard(me, true);
         if explorer_theme {
-            quick.retain(|q| !matches!(q.icon, L::ClipboardPaste | L::Wrench));
+            // (Paste only where there is something to paste; Properties is a row of its own)
+            quick.retain(|q| q.icon != L::Wrench && (q.icon != L::ClipboardPaste || q.enabled));
         }
         if in_archive {
             // (Windows' share sheet needs real files)
             quick.retain(|q| q.icon != L::Share2);
         }
+        if explorer_theme {
+            v = explorer_layout(v, &[
+                &[
+                    t!("Aç"),
+                    t!("Dosya konumunu aç"),
+                    t!("Şununla aç"),
+                    t!("Yeni sekmede aç"),
+                    t!("Kur"),
+                    t!("Bağla"),
+                    t!("Yazı tipini yükle"),
+                    terminal_labels().0,
+                    t!("Kenar çubuğuna sabitle"),
+                ],
+                &[crate::i18n::tx("Tümünü çıkar", "Extract all"), t!("Sıkıştır"), crate::i18n::tx("Yol olarak kopyala", "Copy as path")],
+                &[t!("Özellikler")],
+            ]);
+        }
         own_access_keys(&mut v);
         Menu { quick, items: v }
+    }
+
+    /// What the Explorer look's slim status bar has no room for: Git's sync and branch, "Open in editor" and a waiting update.
+    pub(crate) fn status_rows(&self, me: &Me, cx: &App) -> Vec<Item> {
+        let mut v = Vec::new();
+        if let Some(g) = &self.git {
+            let (ahead, behind) = (g.ahead, g.behind);
+            let (view, root) = (me.clone(), g.root.clone());
+            v.push(Item::action(format!("{}  {behind} / {ahead}", t!("Çek / Gönder / Eşitle")), icon(L::ArrowDownUp), move |w, cx| {
+                crate::git_ui::sync_menu(view.clone(), root.clone(), ahead, behind, w.mouse_position(), w, cx)
+            }));
+            let (view, root) = (me.clone(), g.root.clone());
+            let changes = if g.is_clean() { String::new() } else { format!("  ({} {})", g.files.len(), t!("değişiklik")) };
+            v.push(Item::action(format!("{}: {}{changes}", t!("Dallar"), g.branch), icon(L::GitBranch), move |w, cx| {
+                crate::git_ui::branch_menu(view.clone(), root.clone(), w.mouse_position(), w, cx)
+            }));
+        }
+        let prefs = cx.global::<crate::settings::Settings>();
+        let editor = match prefs.ide_button {
+            crate::settings::IdePref::Always => true,
+            crate::settings::IdePref::GitRepos => self.git.is_some(),
+            crate::settings::IdePref::Never => false,
+        };
+        if editor && let Some(dir) = self.location().path().map(std::path::Path::to_path_buf) {
+            let ide = prefs.ide_path.clone();
+            v.push(Item::action(t!("Klasörü düzenleyicide aç"), icon(L::Code), move |_, _| crate::workspace::open_in_ide(dir.clone(), ide.clone())));
+        }
+        if matches!(crate::installer::state(), crate::installer::State::Ready(_)) {
+            v.push(Item::action(t!("Yeniden başlat ve güncelle"), icon(L::RefreshCw), |_, cx| {
+                crate::installer::restart_to_update_saving(cx);
+            }));
+        }
+        if let Some(what) = crate::addons_page::update_waiting() {
+            v.push(Item::action(what, icon(L::ArrowDownToLine), |_, cx| crate::addons_page::update_waiting_now(cx)));
+        }
+        v
     }
 
     /// The rows of "Klasöre taşı": a new folder for the selection (made, filled and then named in the list, as "Seçimle klasör
@@ -1070,10 +1123,14 @@ impl FolderView {
         let sort = self.sort;
         let group = self.group;
         let mp = cx.global::<crate::settings::Settings>().menu.clone();
+        let explorer_theme = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
+        // (File Explorer's names for the two rows)
+        let view_name: &'static str = if explorer_theme { crate::i18n::tx("Görünüm", "View") } else { t!("Sayfa düzeni") };
+        let sort_name: &'static str = if explorer_theme { crate::i18n::tx("Sırala", "Sort by") } else { t!("Sırala") };
         let mut v: Vec<Item> = Vec::new();
-        v.push(Item::sub(t!("Sayfa düzeni"), icon(L::LayoutGrid), layout_items(me, mode, self.grid_style, cx)));
+        v.push(Item::sub(view_name, icon(L::LayoutGrid), layout_items(me, mode, self.grid_style, cx)).mnemonic(explorer_theme.then_some('v')));
         if mp.sort {
-            v.push(Item::sub(t!("Sırala"), icon(L::ArrowUpDown), sort_items(me, sort, self.sort_offers(cx), self.property_sort_items(me, cx))));
+            v.push(Item::sub(sort_name, icon(L::ArrowUpDown), sort_items(me, sort, self.sort_offers(cx), self.property_sort_items(me, cx))).mnemonic(explorer_theme.then_some('o')));
         }
         if mp.group_by {
             let mut group_menu = group_items(me, group, self.items_have_paths());
@@ -1171,8 +1228,24 @@ impl FolderView {
         }
         v.push(Item::Separator);
         v.push(Item::Sub { hint: None, mnemonic: None, label: t!("Diğer seçenekleri göster").into(), icon: icon(L::Ellipsis), items: Sub::Pending { key: "more", fallback: None }, click: None });
+        if explorer_theme {
+            let paste_ok = crate::ops::cloud_clipboard() || rf_win::clipboard::can_paste();
+            v.push(Item::action(t!("Yapıştır"), icon(L::ClipboardPaste), act(me, |v, w, cx| v.paste(w, cx))).enabled(paste_ok).hint(crate::keymap_editor::menu_keys("Ctrl+V", cx)));
+            v.push(Item::action(t!("Özellikler"), icon(L::Wrench), act(me, |v, _, cx| v.folder_properties(cx))).hint(crate::keymap_editor::menu_keys("Alt+Enter", cx)));
+            let status = self.status_rows(me, cx);
+            if !status.is_empty() {
+                v.push(Item::Separator);
+                v.extend(status);
+            }
+            v = explorer_layout(v, &[
+                &[view_name, sort_name, t!("Gruplandır")],
+                &[t!("Yapıştır"), t!("Yeni")],
+                &[t!("Özellikler")],
+            ]);
+        }
         own_access_keys(&mut v);
-        Menu { quick: self.quick_clipboard(me, false), items: v }
+        let quick = if explorer_theme { Vec::new() } else { self.quick_clipboard(me, false) };
+        Menu { quick, items: v }
     }
 
     /// F2 from the menu: bulk rename for several items, inline for one.
@@ -1523,10 +1596,19 @@ impl FolderView {
                     )
                     .enabled(!none)),
                     ("", Item::Separator),
+                    // (the Explorer look keeps Filter and the groups' folding here rather than on the bar)
+                    ("filter", Item::action(t!("Filtrele"), icon(L::ListFilter), |w, cx| w.dispatch_action(Box::new(crate::actions::ToggleFilter), cx))
+                        .hint(crate::keymap_editor::menu_keys("Ctrl+Shift+F", cx))),
+                    ("groups", Item::action(
+                        if self.all_groups_folded() { t!("Tüm grupları genişlet") } else { t!("Tüm grupları daralt") },
+                        icon(if self.all_groups_folded() { L::ChevronsUpDown } else { L::ChevronsDownUp }),
+                        act(&me, |v, _, cx| v.toggle_all_groups(cx)),
+                    )
+                    .hint(crate::keymap_editor::menu_keys("Ctrl+Shift+G", cx))),
                     ("props", Item::action(
                         t!("Özellikler"),
                         icon(L::Wrench),
-                        act(&me, |v, _, cx| v.folder_properties(cx)),
+                        act(&me, |v, _, cx| if v.selection_paths().is_empty() { v.folder_properties(cx) } else { v.properties(cx) }),
                     )),
                     ("settings", Item::action(
                         t!("Ayarlar"),
@@ -1537,7 +1619,20 @@ impl FolderView {
                     // (closing the window leaves rustyfiles running with background mode or the Dock: issue 410)
                     (MORE_EXIT, Item::action(t!("Çıkış"), icon(L::LogOut), |_, cx| cx.defer(crate::background::quit_all))),
                 ];
-                crate::fluent_menu::without_stray_separators(keyed.into_iter().filter(|(k, _)| k.is_empty() || !left_out(k)).map(|(_, it)| it).collect())
+                let explorer = st.windows_file_explorer_theme;
+                let grouped = self.has_groups();
+                // (only where the look keeps them off the bar; a picker's or another look's menu is as it was)
+                let extra_row = |k: &str| match k {
+                    "filter" => explorer,
+                    "groups" => explorer && grouped,
+                    _ => true,
+                };
+                let mut rows: Vec<Item> = keyed.into_iter().filter(|(k, _)| k.is_empty() || extra_row(k) && !left_out(k)).map(|(_, it)| it).collect();
+                if explorer {
+                    rows.push(Item::Separator);
+                    rows.extend(self.status_rows(&me, cx));
+                }
+                crate::fluent_menu::without_stray_separators(rows)
             }
             BarMenu::Sort => {
                 // Files' layout: Sort ▸ / Group ▸, then the folder/file order; these apply to
@@ -1626,6 +1721,41 @@ impl FolderView {
             fluent_menu::show(Menu { quick: Vec::new(), items }, pos, window, cx);
         }
     }
+}
+
+/// The Explorer look's short menu: the rows named in `groups`, in that order with a line between the groups, then "Show more
+/// options", which holds every other row (and, when they come, the shell's: see `MenuView::set_pending`).
+fn explorer_layout(v: Vec<Item>, groups: &[&[&str]]) -> Vec<Item> {
+    let mut picked: Vec<Vec<(usize, Item)>> = groups.iter().map(|_| Vec::new()).collect();
+    let mut rest = Vec::new();
+    let mut more = None;
+    for it in v {
+        if matches!(&it, Item::Sub { items: Sub::Pending { key: "more", .. }, .. }) {
+            more = Some(it);
+            continue;
+        }
+        let title = item_title(&it);
+        let place = title.and_then(|t| groups.iter().enumerate().find_map(|(g, names)| names.iter().position(|n| *n == t).map(|i| (g, i))));
+        match place {
+            Some((g, i)) => picked[g].push((i, it)),
+            None => rest.push(it),
+        }
+    }
+    let mut out = Vec::new();
+    for mut group in picked {
+        group.sort_by_key(|(i, _)| *i);
+        out.extend(group.into_iter().map(|(_, it)| it));
+        out.push(Item::Separator);
+    }
+    let mut rest = tidy_separators(rest);
+    own_access_keys(&mut rest);
+    if let Some(mut more) = more {
+        if let Item::Sub { items: Sub::Pending { fallback, .. }, .. } = &mut more {
+            *fallback = (!rest.is_empty()).then(|| Rc::new(rest));
+        }
+        out.push(more);
+    }
+    tidy_separators(out)
 }
 
 fn own_new_items(me: &Me) -> Vec<Item> {
@@ -3429,8 +3559,8 @@ pub fn more_left_out(st: &crate::settings::Settings, key: &str) -> bool {
     }
     match key {
         MORE_EXIT => st.toolbar_hidden.iter().any(|h| h == key),
-        // (on the bar unless hidden, in either look)
-        "props" => st.show_toolbar && !st.toolbar_hidden.iter().any(|h| h == key),
+        // (on the bar unless hidden; the Explorer look has it there only when asked for, as the default arm says)
+        "props" if !st.windows_file_explorer_theme => st.show_toolbar && !st.toolbar_hidden.iter().any(|h| h == key),
         // (Settings as a button stands in the address row, which every page has)
         _ => st.show_toolbar && st.toolbar_extra.iter().any(|h| h == key),
     }
@@ -3467,7 +3597,7 @@ mod more_tests {
 
     #[test]
     fn the_more_button_goes_when_all_it_holds_is_unavailable() {
-        let mut s = crate::settings::Settings::default();
+        let mut s = crate::settings::Settings { windows_file_explorer_theme: false, ..Default::default() };
         assert!(!super::more_all_disabled(&s, false, false, false), "Settings and the rest are always there");
         // everything but Undo, Redo and Select none elsewhere
         // (Properties stands on the bar by default; Exit is turned off; the others are put on the bar)
@@ -3482,7 +3612,7 @@ mod more_tests {
 
     #[test]
     fn the_more_menu_is_empty_only_when_everything_is_elsewhere() {
-        let mut s = crate::settings::Settings::default();
+        let mut s = crate::settings::Settings { windows_file_explorer_theme: false, ..Default::default() };
         assert!(!more_is_empty(&s));
         assert!(!more_left_out(&s, MORE_EXIT), "Exit is there unless turned off");
         s.toolbar_hidden.push(MORE_EXIT.into());

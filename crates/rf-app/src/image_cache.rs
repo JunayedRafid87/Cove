@@ -176,6 +176,13 @@ fn share_icon(key: u64, img: &Arc<RenderImage>) {
     }
 }
 
+/// The app sits in the notification area with no window: decoded pictures kept for the next window are let go (read again from
+/// the disk cache when wanted).
+pub(crate) fn trim_for_tray(cx: &mut App) {
+    forget_shared_icons();
+    crate::thumb_cache::clear_memory(cx);
+}
+
 fn forget_shared_icons() {
     if let Ok(mut g) = SHARED_ICONS.lock() {
         *g = None;
@@ -195,7 +202,7 @@ struct SharedThumbs {
     bytes: usize,
 }
 static SHARED_THUMBS: Mutex<Option<SharedThumbs>> = Mutex::new(None);
-const SHARED_THUMBS_BYTES: usize = 48 << 20;
+const SHARED_THUMBS_BYTES: usize = 16 << 20;
 
 fn shared_thumb(key: u64) -> Option<(Arc<RenderImage>, usize)> {
     SHARED_THUMBS.lock().ok()?.as_ref()?.map.get(&key).cloned()

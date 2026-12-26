@@ -411,7 +411,6 @@ pub(crate) const WORDS: &[(&str, &str)] = &[
     ("Pencere kapatılınca arka planda çalışmaya devam et", "background tray fast start win+e speed arka plan tepsi hızlı açılış фон трей быстрый запуск скорость закрыл окно работает"),
     ("Windows başladığında rustyfiles'ı aç", "startup autostart boot sign in başlangıç otomatik başlat açılış автозапуск загрузка вход в систему старт"),
     ("Oturum açıldığında rustyfiles'ı aç", "startup autostart boot sign in login başlangıç otomatik başlat açılış"),
-    ("Güncellemeden sonra yenilikleri göster", "whats new changelog release notes update tab page yenilikler sürüm notları güncelleme sekme"),
     ("Masaüstüne kar yağsın", "snow falling desktop wallpaper new year christmas winter flakes kar masaüstü yılbaşı снег рабочий стол новый год снежинки"),
     ("Kar tanesi sayısı", "snow flakes amount density many thick kar yoğunluk снег снежинки количество густота плотность"),
     ("Kar tanesi boyutu", "snow flake size big small kar büyüklük снег размер снежинок крупные мелкие"),
@@ -973,7 +972,7 @@ mod tests {
     /// or the desktop's entries hold them: their Turkish titles and pages, written out. Each title must still stand in the pages'
     /// source as a text of its own, so that renaming the row breaks this list and not, silently, the search.
     const DRAWN_WITH_CX: &[(&str, Sub)] = &[
-        ("Pencere arka planı", Sub::AppearanceGlass),
+        ("Pencere arka planı", Sub::AppearanceTheme),
         ("Cam", Sub::AppearanceGlass),
         ("Her zaman klasik Windows menüsü", Sub::ContextMenu),
         ("Masaüstüne kar yağsın", Sub::GeneralSeasonal),

@@ -1223,8 +1223,9 @@ pub(crate) fn search_files(query: &str, index_on: bool) -> FilesFound {
     let q = fold(query.trim());
     let (used, lift) = lifts(query);
     let mut index_building = false;
+    crate::settings::wake_name_index();
     let status = rf_win::indexer::status();
-    // on in Settings but not started yet (it starts a few seconds after rustyfiles): coming
+    // on in Settings but not started yet (it starts at the first search): coming
     let index_off = !index_on;
     if index_on && status.is_empty() {
         index_building = true;

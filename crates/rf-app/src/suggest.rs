@@ -705,9 +705,16 @@ fn home_card(p: &Palette) -> Div {
         .border_color(p.border)
 }
 
+/// Off in Cove: the invitations were the original project's.
+const INVITATIONS: bool = false;
+
 /// Home has this spot even after Quick setup was closed.
 pub(crate) fn invitation(p: &Palette, now_ms: i64, cx: &mut App) -> Option<AnyElement> {
     use crate::settings_view::button;
+    // Cove shows no Discord invitation and asks for no review.
+    if !INVITATIONS {
+        return None;
+    }
     let s = cx.global::<Settings>();
     let facts = Facts {
         now_ms,

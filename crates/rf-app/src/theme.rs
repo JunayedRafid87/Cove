@@ -319,6 +319,10 @@ impl Palette {
             let material = light_explorer_uses_material();
             apply_explorer_light(&mut p, window.is_window_active(), material);
         }
+        // the address row and the selected tab are one surface, over the title bar's bare material
+        if explorer_look && (p.dark || light_explorer_uses_material()) {
+            p.address_bg = p.tab_active;
+        }
         if crate::settings::solid_backdrop() {
             // "Solid" material: Windows 11's plain window color instead of Mica. The Black theme stays pure black:
             // its bars and rail are clear, so a grey window ground showed through them as a tinted band (issue 2768)
@@ -741,10 +745,10 @@ pub fn titlebar_h() -> Pixels {
     if crate::settings::compact_window() { rf_ui::tokens::caption::COMPACT_HEIGHT } else { TITLEBAR_H }
 }
 
-/// The address bar's row (`explorer`: the Windows File Explorer look, which keeps its own).
+/// The address bar's row (`explorer`: the Windows File Explorer look, which has one height).
 pub fn address_row_h(explorer: bool) -> f32 {
     if explorer {
-        60.
+        48.
     } else if crate::settings::compact_window() {
         40.
     } else {

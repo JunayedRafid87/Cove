@@ -292,6 +292,7 @@ fn search_disk(query: &str, mode: JumpMode, index_on: bool, include_hidden: bool
     let glob = token.contains(['*', '?']);
     let per_root = if words.len() > 1 { 180 } else { 60 };
 
+    crate::settings::wake_name_index();
     let status = rf_win::indexer::status();
     let mut ready_roots = 0usize;
     let mut building = index_on && status.is_empty();

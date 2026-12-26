@@ -767,7 +767,7 @@ mod tests {
     #[test]
     fn details_moves_to_adaptive_once() {
         // a file from before the move: details becomes adaptive
-        let mut s = super::Settings::parse_lenient("default_view = \"details\"\n").unwrap();
+        let mut s = super::Settings::parse_lenient("default_view = \"details\"\nadaptive_offered = false\n").unwrap();
         s.migrate();
         assert_eq!(s.default_view, super::DefaultView::Adaptive);
         assert!(s.adaptive_offered);
@@ -1310,8 +1310,19 @@ theme = \"dark\"
     }
 }
 
-/// Starts or stops the name index when the setting changes. The first start waits a few seconds
-/// so it never competes with opening the window.
+/// The start of the name index, held back until something searches ([`wake_name_index`]).
+static PENDING_INDEX: parking_lot::Mutex<Option<Box<dyn FnOnce() + Send>>> = parking_lot::Mutex::new(None);
+
+/// The first search: the name index is loaded now (on a thread of its own; nothing waits). Cheap afterwards.
+pub(crate) fn wake_name_index() {
+    let start = PENDING_INDEX.lock().take();
+    if let Some(start) = start {
+        std::thread::spawn(start);
+    }
+}
+
+/// Starts or stops the name index when the setting changes. At the start of the program it is only made ready: its indexes are
+/// read into memory and followed from the first search on.
 fn sync_name_index(on: bool, excluded: &[String], let_in: &[String], hard_drives: bool, drives: &[String], clouds: &[String]) {
     use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
     // DirectLook reads these settings too: the index is rustyfiles' (a second indexer would walk
@@ -1379,6 +1390,7 @@ fn sync_name_index(on: bool, excluded: &[String], let_in: &[String], hard_drives
     static TURN: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
     let mine = NEWEST.fetch_add(1, Ordering::Relaxed) + 1;
     if !on {
+        PENDING_INDEX.lock().take();
         std::thread::spawn(move || {
             let _turn = TURN.lock();
             if NEWEST.load(Ordering::Relaxed) == mine {
@@ -1387,13 +1399,13 @@ fn sync_name_index(on: bool, excluded: &[String], let_in: &[String], hard_drives
         });
         return;
     }
-    let delay = if was == 0 { 5 } else { 0 };
+    let mut pending = PENDING_INDEX.lock();
+    let defer = was == 0 || pending.is_some();
     // what the user chose to leave out or in: the saved indexes made with other choices are made again (issue 1230)
     let choices: Vec<String> = excluded.iter().chain(clouds).chain(let_in).cloned().collect();
     let drives = drives.to_vec();
     let clouds = clouds.to_vec();
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_secs(delay));
+    let start = move || {
         let _turn = TURN.lock();
         if NEWEST.load(Ordering::Relaxed) != mine {
             return;
@@ -1423,7 +1435,12 @@ fn sync_name_index(on: bool, excluded: &[String], let_in: &[String], hard_drives
             }
         };
         rf_win::indexer::start(roots, dir);
-    });
+    };
+    if defer {
+        *pending = Some(Box::new(start));
+    } else {
+        std::thread::spawn(start);
+    }
 }
 
 #[cfg(test)]

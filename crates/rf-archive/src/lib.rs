@@ -545,11 +545,7 @@ pub(crate) fn unlinked(dest: &Path, rel: &Path, last: bool, relinked: &mut std::
 /// Files' "Extract to <name>\" target: a folder next to the archive, named after it without the
 /// archive extension (`photos.tar.gz` -> `photos`), made unique (`photos (2)`) if it exists.
 pub fn smart_extract_dir(archive: &Path) -> PathBuf {
-    let name = archive.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let (stem, _) = split_name(&name);
-    let stem = if stem.is_empty() { "Arşiv" } else { stem };
-    let dir = archive.parent().unwrap_or(Path::new("")).join(stem);
-    unique_path(&dir, false)
+    unique_path(&own_dir(archive, archive.parent().unwrap_or(Path::new(""))), false)
 }
 
 /// The one top-level name everything in the archive is under (`photos/a.jpg`, `photos/b/c.jpg`
@@ -602,7 +598,8 @@ pub fn named_dir(archive: &Path, into: &Path) -> PathBuf {
 fn own_dir(archive: &Path, into: &Path) -> PathBuf {
     let name = archive.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let (stem, _) = split_name(&name);
-    let stem = if stem.is_empty() { "Arşiv" } else { stem };
+    // `...zip` leaves the stem `..`: joined to `into` it would be the folder above it
+    let stem = if stem.trim_end_matches(['.', ' ']).is_empty() { "Arşiv" } else { stem };
     into.join(stem)
 }
 
@@ -3474,6 +3471,15 @@ mod tests {
     }
 
     #[test]
+    fn an_archive_named_like_a_parent_folder_gets_its_own_folder() {
+        let into = Path::new("x").join("y");
+        for name in ["...zip", "..zip", ". .zip"] {
+            assert_eq!(named_dir(&into.join(name), &into), into.join("Arşiv"), "{name}");
+            assert_eq!(smart_extract_dir(&into.join(name)), into.join("Arşiv"), "{name}");
+        }
+    }
+
+    #[test]
     fn cancel_cleans_up() {
         let root = make_tree();
         let out = tmp("cancel");
@@ -3493,6 +3499,13 @@ mod tests {
         let root = make_tree();
         let out = tmp("unreadable");
         fs::set_permissions(root.join("sub"), fs::Permissions::from_mode(0o444)).unwrap();
+        // root looks at anything whatever the mode says: nothing to test then
+        if fs::symlink_metadata(root.join("sub/b.txt")).is_ok() {
+            fs::set_permissions(root.join("sub"), fs::Permissions::from_mode(0o755)).unwrap();
+            let _ = fs::remove_dir_all(root.parent().unwrap());
+            let _ = fs::remove_dir_all(&out);
+            return;
+        }
         let r = compress(&[root.clone()], &out.join("x.zip"), Format::Zip, 5, &mut |_| {}, &|| false);
         // (put back before the checks: if one fails, the folder can still be removed)
         fs::set_permissions(root.join("sub"), fs::Permissions::from_mode(0o755)).unwrap();

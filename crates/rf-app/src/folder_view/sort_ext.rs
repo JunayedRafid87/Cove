@@ -377,10 +377,13 @@ impl FolderView {
     /// The arrow of a sorting header, and the key's number (1, 2, 3) beside it once more than one column sorts.
     pub(super) fn sort_mark(&self, place: (usize, SortDir), p: &Palette) -> Div {
         let arrow = if place.1 == SortDir::Asc { L::ChevronUp } else { L::ChevronDown };
+        // File Explorer's mark: a small chevron centred above the heading (the header cell is `relative`)
+        let explorer = crate::settings::windows_file_explorer_theme();
         h_flex()
             .flex_shrink_0()
             .items_center()
-            .child(Icon::new(arrow).size(icon::XS).text_color(p.text_secondary))
+            .when(explorer, |d| d.absolute().top_0().left_0().right_0().h(px(9.)).justify_center())
+            .child(Icon::new(arrow).size(if explorer { px(9.) } else { icon::XS }).text_color(p.text_secondary))
             .when(!self.sort_then.is_empty(), |d| d.child(div().text_size(px(10.)).text_color(p.text_secondary).child(format!("{}", place.0 + 1))))
     }
 }

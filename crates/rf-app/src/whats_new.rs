@@ -184,11 +184,6 @@ fn running_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
-/// Whether the running version has a page (the About page lists a row that opens it again).
-pub fn has_page_for_running_version() -> bool {
-    core_of(&running_version()).is_some_and(|now| !pages(releases(), now, None).is_empty())
-}
-
 /// The recorded version the page of this start lists skipped versions from (`Decision::since`).
 static SINCE: Mutex<Option<Core>> = Mutex::new(None);
 
@@ -199,12 +194,13 @@ pub fn offer(cx: &mut App) {
     if OFFERED.swap(true, Ordering::Relaxed) {
         return;
     }
-    let (seen, enabled, first_start_ms) = {
+    let (seen, first_start_ms) = {
         let s = cx.global::<crate::settings::Settings>();
-        (s.whats_new_seen.clone(), s.show_whats_new, s.first_start_ms)
+        (s.whats_new_seen.clone(), s.first_start_ms)
     };
     let now_ms = chrono::Utc::now().timestamp_millis();
-    let d = decide(&seen, &running_version(), enabled, is_existing_install(first_start_ms, now_ms), releases());
+    // (never shown in Cove: the pages are the original project's; the version is still recorded)
+    let d = decide(&seen, &running_version(), false, is_existing_install(first_start_ms, now_ms), releases());
     if let Some(v) = d.record {
         crate::settings::update(cx, |s| s.whats_new_seen = v);
     }

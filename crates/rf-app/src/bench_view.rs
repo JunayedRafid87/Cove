@@ -20,6 +20,7 @@ use crate::theme::{self, Palette};
 
 const SITE: &str = "https://rustyfiles.com";
 const REPO: &str = "https://github.com/gelenmedya/rustyfiles";
+const ASK_FOR_STAR: bool = false;
 /// One dot of the race track stands for this long.
 const DOT_MS: f64 = 20.0;
 
@@ -918,7 +919,10 @@ pub fn page(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
     }
     let star_asked = cx.global::<Settings>().star_asked;
     if !star_asked {
-        out.push(star_card(p, &r));
+        // (Cove asks for no stars: never drawn)
+        if ASK_FOR_STAR {
+            out.push(star_card(p, &r));
+        }
     }
     out.push(share_card(p, note_text));
     out.push(

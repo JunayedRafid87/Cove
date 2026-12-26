@@ -257,7 +257,7 @@ pub(crate) const PLACEMENT: &[Place] = {
     p("file_type_colors", Some(AppearanceTheme), Top),
     p("before_bundle", Some(AppearanceTheme), State),
     // 1.2 appearance/glass
-    p("backdrop", Some(AppearanceGlass), Top),
+    p("backdrop", Some(AppearanceTheme), Top),
     p("solid_cleartype", Some(AppearanceGlass), Child),
     p("menu_material", Some(AppearanceGlass), Top),
     p("hg_frost", Some(AppearanceGlass), Child),
@@ -780,7 +780,7 @@ pub(crate) const PLACEMENT: &[Place] = {
     // 1.11 Updates
     p("auto_update", Some(Updates), Top),
     p("beta_updates", Some(Updates), Top),
-    p("show_whats_new", Some(Updates), Top),
+    p("show_whats_new", None, Bookkeeping),
     p("dismissed_update", Some(Updates), Top),
     // 1.11 Performance
     p("renderer", Some(Performance), Top),
@@ -1422,7 +1422,6 @@ pub(crate) const LABELS: &[(&str, &str, Shown)] = &[
     ("state_api", "Betikler açık klasörleri okuyabilsin", Shown::Switch),
     ("text_editor_path", "Metin düzenleyici (F4)", Shown::Name),
     ("auto_update", "Güncellemeleri kendiliğinden denetle ve indir", Shown::Switch),
-    ("show_whats_new", "Güncellemeden sonra yenilikleri göster", Shown::Switch),
     ("layout_direction", "Yerleşim yönü", Shown::Name),
     ("reuse_new_tab", "Yeni sekme zaten açıksa ona geç", Shown::Switch),
     ("drive_menu_on_path_click", "Yol çubuğunda sürücüye tıklayınca sürücü listesini aç", Shown::Switch),

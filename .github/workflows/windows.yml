@@ -4,7 +4,7 @@ name: Windows build
 # artifact. They are not packed with Velopack, so there is no installed-copy record for the original project's updates to replace.
 on:
   push:
-    branches: [main]
+    branches: [main, new-ui]
     paths-ignore: ["**.md", "docs/**"]
   workflow_dispatch:
 

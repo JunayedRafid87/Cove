@@ -434,6 +434,7 @@ pub mod installer {
     pub fn count_start(_cx: &mut App) {}
     pub fn count_window_from_none(_cx: &mut App) {}
     pub fn ask_first_start(_cx: &mut App) {}
+    pub const UPDATES: bool = false;
     pub fn donate_due(_s: &crate::settings::Settings) -> bool { false }
     pub fn star_due(_s: &crate::settings::Settings) -> bool { false }
     pub fn donate_answered(_s: &mut crate::settings::Settings, _donated: bool) {}

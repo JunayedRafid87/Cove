@@ -27,12 +27,17 @@ pub const DEFAULT: [&str; 34] = [
     "viewdetails", "viewlist", "viewcards", "viewgrid", "viewphotos", "viewcolumns", "more",
 ];
 
-/// The left group in the Windows File Explorer look (Sort and View stand in it there, Properties at its end).
-pub const DEFAULT_EXPLORER: [&str; 37] = [
+/// The left group in the Windows File Explorer look (Sort and View stand in it there, then the contextual Extract and "…").
+pub const DEFAULT_EXPLORER: [&str; 38] = [
     "new", "newfolder", SEP, "cut", "copy", "paste", "rename", "share", "ferry", "delete", "edit", "terminal", "terminaladmin", "hidden", "extensions", "dual", "shelf", "refresh", "undo",
-    "redo", "selectall", "selectnone", "invertsel", "selectsame", "compress", "extract",
-    "viewdetails", "viewlist", "viewcards", "viewgrid", "viewphotos", "viewcolumns", SEP, "sort", "view", "more", "props",
+    "redo", "selectall", "selectnone", "invertsel", "selectsame", "compress",
+    "viewdetails", "viewlist", "viewcards", "viewgrid", "viewphotos", "viewcolumns", SEP, "sort", "view", SEP, "extract", "more", "props",
 ];
+
+/// Commands the Windows File Explorer look keeps in the "…" menu: on the bar only when asked for (`toolbar_extra`).
+pub fn in_more_by_default(key: &str, explorer: bool) -> bool {
+    explorer && matches!(key, "props" | "filter" | "groups")
+}
 
 fn default_of(explorer: bool) -> &'static [&'static str] {
     if explorer { &DEFAULT_EXPLORER } else { &DEFAULT }

@@ -1,6 +1,6 @@
 # Cove
 
-A fast file manager for Windows 11 that looks and works like the File Explorer you already know, written in Rust.
+A fast, light file manager for Windows 11 with a familiar layout, written in Rust.
 
 - Tabs, two folders side by side, previews and quick search
 - Opens ZIP, RAR, 7z and other archives like folders, and makes ZIP and 7z archives

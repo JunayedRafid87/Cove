@@ -2806,7 +2806,7 @@ impl Default for Settings {
             theme: ThemePref::System,
             language: Lang::System,
             layout_direction: LayoutDirection::Auto,
-            default_view: DefaultView::Adaptive,
+            default_view: DefaultView::Details,
             default_row_size: 1,
             default_grid_size: 2,
             show_hidden: false,
@@ -2827,7 +2827,8 @@ impl Default for Settings {
             sidebar_medium: false,
             sidebar_extra_compact: false,
             explorer_sidebar_width: None,
-            sidebar_hidden: Vec::new(),
+            // (Explorer's navigation pane has neither; Settings > Appearance and the sidebar's right-click menu bring them back)
+            sidebar_hidden: vec!["cloud".into(), "tags".into()],
             sidebar_folded: Vec::new(),
             drive_places: Vec::new(),
             sidebar_groups: Vec::new(),
@@ -2838,7 +2839,7 @@ impl Default for Settings {
             projects_outside_pinned: None,
             projects_outside_groups: Vec::new(),
             drive_place_icons: Vec::new(),
-            home_hidden: Vec::new(),
+            home_hidden: vec!["tags".into()],
             home_split_drives: false,
             home_drives_list: false,
             recent_cleared_ms: 0,
@@ -2907,7 +2908,8 @@ impl Default for Settings {
             tips_done: Vec::new(),
             tips_waiting: Vec::new(),
             tip_answered_ms: 0,
-            adaptive_offered: false,
+            // (a new install has nothing to move: its Details is meant)
+            adaptive_offered: true,
             background_offered: false,
             flight_offered: false,
             background_notice_due: false,
@@ -2948,7 +2950,7 @@ impl Default for Settings {
             ctrl_number_tabs: true,
             ctrl_9_last_tab: true,
             pages_in_new_tab: false,
-            item_hover_details: true,
+            item_hover_details: false,
             launch_in_new_window: false,
             reuse_window_on_launch: false,
             sessions_in_this_window: false,
@@ -3093,7 +3095,7 @@ impl Default for Settings {
             theme_folder: String::new(),
             file_type_colors: false,
             before_bundle: None,
-            tab_terminal_button: true,
+            tab_terminal_button: false,
             preview_details: true,
             preview_folder_contents: false,
             preview_autoplay_video: false,
@@ -3154,7 +3156,7 @@ impl Default for Settings {
             recycle_pin_position: None,
             addons_auto_update: false,
             sidebar_drive_space: false,
-            sidebar_drive_bars: true,
+            sidebar_drive_bars: false,
             sidebar_drive_free: false,
             sidebar_eject_button: true,
             sidebar_network_drives_apart: false,
@@ -3197,7 +3199,8 @@ impl Default for Settings {
             space_seer: false,
             look_pictures_open: false,
             directlook_enabled: true,
-            quick_search: true,
+            // off: its Alt+Space is taken only when the user switches HyperSearch on
+            quick_search: false,
             quick_search_keys: "alt-space".into(),
             web_search: WebSearch::Google,
             quick_search_bookmarks: true,
@@ -3707,7 +3710,7 @@ pub enum FileRead {
 }
 
 pub const DEFAULT_SIDEBAR_WIDTH: f32 = 232.;
-pub const DEFAULT_EXPLORER_SIDEBAR_WIDTH: f32 = 366.;
+pub const DEFAULT_EXPLORER_SIDEBAR_WIDTH: f32 = 248.;
 
 impl Settings {
     /// What a hovered Dock icon does: `dock_magnify`, but in Performance mode a plate where it would grow. That mode turns the Dock's

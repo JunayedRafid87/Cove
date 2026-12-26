@@ -4884,6 +4884,7 @@ impl FolderView {
                     let mut seen: Option<std::collections::HashSet<String>> = None;
                     let mut found = 0usize;
                     let t_index = std::time::Instant::now();
+                    crate::settings::wake_name_index();
                     let _ = tx.unbounded_send(Msg::Stage(SearchStage::Index));
                     // No folder (a search started on Home, issue 377): every drive our name index covers, and only that (there is no
                     // folder to ask Windows' search about or to walk).
@@ -7586,7 +7587,11 @@ impl FolderView {
         // Settings › "Windows' icons while pictures load": until the tile's own picture comes, Windows' icon for the type (one for
         // every plain folder, one per file type) instead of ours
         // (an item with no folder, a phone's, has no Windows icon to wait for: ours stays, issue 5740)
-        let placeholder = thumb.is_none() && parent.is_some() && cx.global::<crate::settings::Settings>().windows_placeholder_icons.applies(e.is_dir());
+        // (the Explorer look on Windows always: nothing else is drawn first, so no icon of ours flashes before the shell's)
+        let placeholder = thumb.is_none() && parent.is_some() && {
+            let s = cx.global::<crate::settings::Settings>();
+            (cfg!(windows) && s.windows_file_explorer_theme) || s.windows_placeholder_icons.applies(e.is_dir())
+        };
         let thumb = if placeholder {
             parent.and_then(|d| self.images.update(cx, |c, cx| c.windows_icon(d, e, thumb_px, cx)))
         } else {
@@ -8048,6 +8053,7 @@ impl FolderView {
         let e = &self.entries[ei as usize];
         let selected = self.selected.contains(&ei);
         let is_cursor = self.cursor == Some(vi);
+        let radius = if cx.global::<crate::settings::Settings>().windows_file_explorer_theme { px(4.) } else { theme::RADIUS };
         // the mark of a compared split tab (Shift+F2) on a Photos picture: in the top right corner, as the checkbox is in the top left
         // one (the picture is the whole cell; the other tiles have it beside the name)
         let compare_mark = mark_in_corner.then(|| g.compare_marks.as_ref().and_then(|m| self.compare_mark_of(m, ei)).map(|m| compare::badge(m, vi))).flatten();
@@ -8065,7 +8071,7 @@ impl FolderView {
             .h(row_h - px(4.))
             .when_some(corner_check, |d, c| d.relative().child(div().absolute().top(px(5.)).left(px(5.)).child(c)))
             .when_some(compare_mark, |d, m| d.relative().child(div().absolute().top(px(5.)).right(px(5.)).child(m)))
-            .rounded(theme::RADIUS)
+            .rounded(radius)
             // tiles: quiet fill + a thin accent outline (a pill would read as a crop)
             // (while it is renamed the text box's frame is the only one: two frames, one inside the other, discussion 610)
             .when(selected && !renaming_here, |d| d.bg(theme::selected_item(&p, cx)).border_1().border_color(p.selection_border))
@@ -8074,7 +8080,7 @@ impl FolderView {
             // the keyboard cursor during a Ctrl+arrow walk: an inner accent ring, and a stronger accent wash on a selected item (see
             // `focus_ring`); laid inside the tile, so nothing in it moves
             .when(is_cursor && self.focus_walk && !renaming_here, |d| {
-                d.when(selected, |d| d.bg(focus_walk_fill(&p))).relative().child(focus_ring(&p, theme::RADIUS))
+                d.when(selected, |d| d.bg(focus_walk_fill(&p))).relative().child(focus_ring(&p, radius))
             })
             // the "Recent changes heatmap" (Sort and group menu): the tile's whole box, under the hover
             .when_some(g.heat_now.filter(|_| !selected).and_then(|now| entry_heat(e, now, p.dark)), |d, h| d.bg(h))
@@ -10980,7 +10986,7 @@ impl FolderView {
             let mut d = h_flex()
                 .id(id)
                 .h_full()
-                .when(cx.global::<crate::settings::Settings>().windows_file_explorer_theme, |d| d.pl(px(4.)).pr_2().gap_1())
+                .when(cx.global::<crate::settings::Settings>().windows_file_explorer_theme, |d| d.pl(px(8.)).pr_2().gap_1())
                 .when(!cx.global::<crate::settings::Settings>().windows_file_explorer_theme, |d| d.px_2().gap_2())
                 .items_center()
                 // Square, so the hover fills the cell to its edges.
@@ -11007,8 +11013,8 @@ impl FolderView {
             .pr(px(10. + self.gutter()))
             .overflow_hidden()
             .text_xs()
-            .border_b_1()
-            .border_color(p.divider)
+            // (File Explorer's header is flat: only the thin lines between the columns)
+            .when(!cx.global::<crate::settings::Settings>().windows_file_explorer_theme, |d| d.border_b_1().border_color(p.divider))
             .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ColumnResize>, _, cx| {
                 let Some((ix, sx, sw)) = this.col_drag else { return };
                 if e.drag(cx).0 != cx.entity_id() {
@@ -11390,6 +11396,8 @@ impl FolderView {
         let checkboxes = prefs.show_checkboxes;
         let hover_select = prefs.select_on_hover;
         let names_only = prefs.details_name_only;
+        let explorer = prefs.windows_file_explorer_theme;
+        let row_radius = if explorer { px(4.) } else { theme::RADIUS_SM };
         // Keep rows that scrolled out of view until the selection box is released (#2784).
         if self.marquee.is_none() {
             self.name_targets.clear();
@@ -11706,13 +11714,13 @@ impl FolderView {
                 .px(px(4.))
                 // only the ends of a run of selected rows are rounded; the rows between them are square so the fill is one block
                 // (a row that is not selected keeps its rounded hover and stripes)
-                .when(!selected || !sel_above, |d| d.rounded_tl(theme::RADIUS_SM).rounded_tr(theme::RADIUS_SM))
-                .when(!selected || !sel_below, |d| d.rounded_bl(theme::RADIUS_SM).rounded_br(theme::RADIUS_SM))
+                .when(!selected || !sel_above, |d| d.rounded_tl(row_radius).rounded_tr(row_radius))
+                .when(!selected || !sel_below, |d| d.rounded_bl(row_radius).rounded_br(row_radius))
                 .items_center()
                 .text_size(list_text)
                 .relative()
                 .when(!names_only && hand, |d| d.cursor_pointer())
-                .when(selected, |d| d.bg(theme::selected_item(&p, cx)).child(theme::selection_pill_joined(&p, sel_above, sel_below)))
+                .when(selected, |d| d.bg(theme::selected_item(&p, cx)).when(!explorer, |d| d.child(theme::selection_pill_joined(&p, sel_above, sel_below))))
                 // Settings → "Alternating row colors": by the visible index, which counts the rows as they are drawn (folded groups'
                 // rows are not in it), so the shading does not move when the list scrolls
                 // (any hovered row takes the stripe's hover: the plain hover was the stripe's own shade, a hovered plain row looked
@@ -11724,12 +11732,12 @@ impl FolderView {
                 // the keyboard cursor during a Ctrl+arrow walk: an inner accent ring laid over the row, so it never shifts the row's
                 // content or pill (issue 276), and a stronger accent wash on a selected row (see `focus_ring`)
                 .when(is_cursor && self.focus_walk, |d| {
-                    d.when(selected, |d| d.bg(focus_walk_fill(&p))).child(focus_ring(&p, theme::RADIUS_SM))
+                    d.when(selected, |d| d.bg(focus_walk_fill(&p))).child(focus_ring(&p, row_radius))
                 })
                 // the focused one of several outside a focus walk: quiet accent outline, an overlay as above (issue 276)
                 // (with Total Commander's keys the arrows walk too, so the ring above covers its cursor)
                 .when(!self.focus_walk && cursor_outline(is_cursor, selected, self.selected.len(), false, self.tc_on), |d| {
-                    d.child(div().absolute().inset_0().rounded(theme::RADIUS_SM).border_1().border_color(p.selection_border))
+                    d.child(div().absolute().inset_0().rounded(row_radius).border_1().border_color(p.selection_border))
                 })
                 .on_mouse_down(
                     MouseButton::Left,
@@ -11906,7 +11914,9 @@ impl FolderView {
                                 .text_xs()
                                 .text_color(p.text_tertiary)
                                 .cursor_pointer()
-                                .hover(|s| s.text_color(p.accent).underline())
+                                // (with the Explorer look the column stays empty until the pointer is on it)
+                                .when(cx.global::<crate::settings::Settings>().windows_file_explorer_theme, |d| d.opacity(0.))
+                                .hover(|s| s.opacity(1.).text_color(p.accent).underline())
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .child(t!("Boyutu hesapla"))
@@ -12750,20 +12760,52 @@ impl FolderView {
             self.home_groups.iter().find(|g| g.kind == kind).and_then(|g| g.items.get(i)).map(|(p, _)| p) == self.home_selected.as_ref()
         });
         let picked = move |kind: u8, i: usize, path: &Path| home_selected.as_deref() == Some(path) && sel_tile.is_none_or(|t| t == (kind, i));
+        // the Explorer look: tiles without a card of their own, a picked one filled and not outlined
+        let explorer = windows_file_explorer_theme;
+        let picked_border = if explorer { transparent_black() } else { p.accent };
         let card = |id: ElementId| {
             v_flex()
                 .id(id)
-                .p_3()
                 .gap_2()
                 .min_w_0()
-                .rounded(theme::RADIUS)
-                .bg(p.tile_bg)
                 .border_1()
-                .border_color(p.border)
                 .cursor_pointer()
-                .hover(|s| s.bg(p.tile_hover))
+                .when_else(
+                    explorer,
+                    |d| d.p_2().rounded(theme::RADIUS_SM).border_color(transparent_black()).hover(|s| s.bg(p.hover)),
+                    |d| d.p_3().rounded(theme::RADIUS).bg(p.tile_bg).border_color(p.border).hover(|s| s.bg(p.tile_hover)),
+                )
         };
-        let section = |title: &'static str| div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(p.text).when(crate::i18n::active().is_rtl(), |d| d.flex()).child(title);
+        // Explorer look: each section folds under its heading; which are folded is kept with the sidebar's (`sidebar_folded`,
+        // keys of their own). "home-recent-filters" there: the Recent filters and column headings are shown.
+        let folds = cx.global::<crate::settings::Settings>().sidebar_folded.clone();
+        let is_folded = |key: &str| explorer && folds.iter().any(|f| f == key);
+        let filters_open = !explorer || folds.iter().any(|f| f == "home-recent-filters") || self.recent_when != RecentWhen::Any || self.recent_size != RecentSize::Any;
+        let section = |key: &'static str, title: &'static str| -> AnyElement {
+            let title_el = div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(p.text).when(crate::i18n::active().is_rtl(), |d| d.flex()).child(title);
+            if !explorer {
+                return title_el.into_any_element();
+            }
+            let chevron = if is_folded(key) { L::ChevronRight } else { L::ChevronDown };
+            h_flex()
+                .id(key)
+                .gap_2()
+                .py_1()
+                .items_center()
+                .cursor_pointer()
+                .child(Icon::new(chevron).size(icon::XS).text_color(p.text_secondary))
+                .child(title_el)
+                .on_click(move |_, _, cx| {
+                    crate::settings::update(cx, |s| {
+                        let n = s.sidebar_folded.len();
+                        s.sidebar_folded.retain(|k| k != key);
+                        if s.sidebar_folded.len() == n {
+                            s.sidebar_folded.push(key.to_string());
+                        }
+                    });
+                })
+                .into_any_element()
+        };
         let freedesktop = matches!(crate::settings::icon_theme(), crate::settings::IconThemePref::Freedesktop);
         let pack = crate::settings::icon_theme_pack();
         // All pack work is queued on the image cache; the first paint uses the Lucide fallback.
@@ -12819,10 +12861,13 @@ impl FolderView {
         let avail = f32::from(self.content_width) - 48.; // p_6 on both sides
         // the tiles a click selects, in the order they are drawn, for the arrow keys (issue 2072)
         let mut nav: Vec<HomeGroup> = Vec::new();
-        if shown("quick") {
-            nav.push(HomeGroup { cols: tile_cols(avail, 140., 220., 12.) as usize, items: pinned.iter().map(|f| (f.path.clone(), true)).collect(), names: pinned.iter().map(|f| crate::places::pin_title(f, &cx.global::<crate::settings::Settings>().pinned_names)).collect(), kind: 0 });
+        let (pin_min, pin_max, pin_gap) = if explorer { (220., 320., 4.) } else { (140., 220., 12.) };
+        let pin_cols = tile_cols(avail, pin_min, pin_max, pin_gap);
+        let pin_px: u32 = if explorer { 48 } else { 28 };
+        if shown("quick") && !is_folded("home-quick") {
+            nav.push(HomeGroup { cols: pin_cols as usize, items: pinned.iter().map(|f| (f.path.clone(), true)).collect(), names: pinned.iter().map(|f| crate::places::pin_title(f, &cx.global::<crate::settings::Settings>().pinned_names)).collect(), kind: 0 });
         }
-        let mut pinned_grid = div().grid().grid_cols(tile_cols(avail, 140., 220., 12.)).gap_3();
+        let mut pinned_grid = div().grid().grid_cols(pin_cols).gap(px(pin_gap));
         let labels = {
             let names = &cx.global::<crate::settings::Settings>().pinned_names;
             let named: Vec<(String, &std::path::Path)> = pinned.iter().map(|f| (crate::places::pin_title(f, names), f.path.as_path())).collect();
@@ -12835,21 +12880,40 @@ impl FolderView {
             // icon (imageres.dll, shell32.dll) showed it there and a drawn glyph here (Discord, 2026-12-16: "Different icons in sidebar and quick access")
             let shell_icon = if windows_file_explorer_theme || sidebar_windows_icons {
                 self.images.update(cx, |images, cx| {
-                    images.shell_icon_ui(&path.to_string_lossy(), 28, cx)
+                    images.shell_icon_ui(&path.to_string_lossy(), pin_px, cx)
                 })
             } else {
                 self.images.update(cx, |images, cx| {
-                    images.custom_folder_icon_ui(&path, 28, cx)
+                    images.custom_folder_icon_ui(&path, pin_px, cx)
                 })
             };
             let mut names = crate::icon_theme::special_folder_names(&f.path).to_vec();
             names.extend_from_slice(crate::icon_theme::FOLDER_NAMES);
-            let picture = item_icon(cx, &f.path, &names, Category::Folder, "", true, 28.);
+            let picture = item_icon(cx, &f.path, &names, Category::Folder, "", true, pin_px as f32);
+            let glyph = home_icon(picture.or(shell_icon), f.icon, pin_px as f32, (!windows_file_explorer_theme).then_some(p.accent));
+            let tile = card(("pin", i).into());
+            let tile = if explorer {
+                // icon at the left; the name over a grey line saying where the folder is
+                let place: String = match f.path.parent() {
+                    Some(dir) if !dir.as_os_str().is_empty() => rf_win::localized::label_if_known(dir).map_or_else(|| dir.to_string_lossy().into_owned(), |l| l.to_string()),
+                    _ => f.path.to_string_lossy().into_owned(),
+                };
+                let line = || div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().when(crate::i18n::active().is_rtl(), |d| d.flex());
+                tile.child(
+                    h_flex().gap_3().items_center().min_w_0().child(div().flex_shrink_0().child(glyph)).child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(line().text_sm().child(labels[i].clone()))
+                            .child(line().text_xs().text_color(p.text_secondary).child(crate::rtl::display_path(&place))),
+                    ),
+                )
+            } else {
+                tile.child(glyph).child(div().text_sm().when(crate::i18n::active().is_rtl(), |d| d.flex()).child(labels[i].clone()))
+            };
             pinned_grid = pinned_grid.child(
-                card(("pin", i).into())
-                    .child(home_icon(picture.or(shell_icon), f.icon, 28., (!windows_file_explorer_theme).then_some(p.accent)))
-                    .child(div().text_sm().when(crate::i18n::active().is_rtl(), |d| d.flex()).child(labels[i].clone()))
-                    .when(picked(0, i, &path), |d| d.bg(p.selection).border_color(p.accent).child(home_reveal_probe(home_probe_view.clone())))
+                tile
+                    .when(picked(0, i, &path), |d| d.bg(p.selection).border_color(picked_border).child(home_reveal_probe(home_probe_view.clone())))
                     .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| this.home_tile_click(path.clone(), ev, cx)))
                     // the sidebar's menu for the folder (Open in a new tab, Remove from the sidebar, …), as the drive tiles have it
                     // (a Discord report: Quick access items had no right-click menu)
@@ -12889,7 +12953,7 @@ impl FolderView {
             let usage_root = d.root.clone();
             let shell_icon = if windows_file_explorer_theme {
                 self.images.update(cx, |images, cx| {
-                    images.shell_icon_ui(&root.to_string_lossy(), 28, cx)
+                    images.shell_icon_ui(&root.to_string_lossy(), if explorer && !drives_list { 48 } else { 28 }, cx)
                 })
             } else {
                 None
@@ -12965,7 +13029,71 @@ impl FolderView {
                                 }))
                                 .child(Icon::new(L::ChartPie).size(icon::SM).text_color(p.text_secondary)),
                         )
-                        .when(picked(drive_tile.0, drive_tile.1, &root), |d| d.bg(p.selection).border_color(p.accent).child(home_reveal_probe(home_probe_view.clone())))
+                        .when(picked(drive_tile.0, drive_tile.1, &root), |d| d.bg(p.selection).border_color(picked_border).child(home_reveal_probe(home_probe_view.clone())))
+                        .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| this.home_tile_click(root.clone(), ev, cx)))
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |_, _: &MouseDownEvent, _, cx| {
+                                cx.stop_propagation();
+                                cx.emit(FolderEvent::SidebarMenu(menu_root.clone()));
+                            }),
+                        )
+                        .into_any_element(),
+                );
+                continue;
+            }
+            if explorer {
+                // the drive's icon, its name, a slim bar of how full (red when nearly full) and what is free
+                let full: SharedString = crate::places::drive_name(&d).into();
+                let tip = full.clone();
+                let space: String = if cloud_mount {
+                    t!("Bulut kotası için Google One’a bakın").to_string()
+                } else if d.total > 0 {
+                    crate::i18n::tx("{total} içinde {free} boş", "{free} free of {total}").replace("{free}", &format::size(d.free)).replace("{total}", &format::size(d.total))
+                } else {
+                    String::new()
+                };
+                let line = || div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().when(crate::i18n::active().is_rtl(), |d| d.flex());
+                drive_cards[slot].push(
+                    card(("drive", i).into())
+                        .group("home-drive")
+                        .child(
+                            h_flex()
+                                .gap_3()
+                                .items_center()
+                                .min_w_0()
+                                .child(div().flex_shrink_0().child(home_icon(pack_icon(cx, places::drive_icon_names(d.kind), 48.).or(shell_icon), places::drive_icon(&d), 48., None)))
+                                .child(
+                                    v_flex()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .gap_1()
+                                        .child(div().id(("drive-name", i)).min_w_0().text_sm().tooltip(move |_, cx| rf_ui::tooltip::text(&tip, cx)).child(line().child(full)))
+                                        .when(!cloud_mount && d.total > 0, |v| v.child(div().h(px(4.)).w_full().rounded_full().bg(p.pressed).child(div().h_full().rounded_full().bg(bar_color).w(relative(frac)))))
+                                        .child(line().text_xs().text_color(p.text_secondary).child(space)),
+                                )
+                                // where the space goes: there while the pointer is on the drive
+                                .child(
+                                    div()
+                                        .id(("drive-usage", i))
+                                        .size(px(28.))
+                                        .flex_shrink_0()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .rounded(theme::RADIUS_SM)
+                                        .invisible()
+                                        .group_hover("home-drive", |s| s.visible())
+                                        .hover(|s| s.bg(p.hover))
+                                        .tooltip(|_, cx| rf_ui::tooltip::label(t!("Disk kullanımını göster"), cx))
+                                        .on_click(cx.listener(move |_, _, _, cx| {
+                                            cx.stop_propagation();
+                                            cx.emit(FolderEvent::OpenInNewTab(Location::DiskUsage(usage_root.clone())))
+                                        }))
+                                        .child(Icon::new(L::ChartPie).size(icon::MD).text_color(p.text_secondary)),
+                                ),
+                        )
+                        .when(picked(drive_tile.0, drive_tile.1, &root), |d| d.bg(p.selection).child(home_reveal_probe(home_probe_view.clone())))
                         .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| this.home_tile_click(root.clone(), ev, cx)))
                         .on_mouse_down(
                             MouseButton::Right,
@@ -13072,6 +13200,17 @@ impl FolderView {
                 if cards.is_empty() || !shown(key) {
                     continue;
                 }
+                // (groups without a title of their own fold with the first)
+                let fold_key: &'static str = match key {
+                    "drives_local" => "home-drives_local",
+                    "drives_removable" if split_drives => "home-drives_removable",
+                    "drives_network" if split_drives => "home-drives_network",
+                    _ => "home-drives",
+                };
+                if is_folded(fold_key) {
+                    drive_sections.push(section(fold_key, title));
+                    continue;
+                }
                 if drives_list {
                     // one column, so the arrow keys go up and down the rows
                     nav.push(HomeGroup { cols: 1, items: roots, names, kind: drive_kind(key) });
@@ -13092,12 +13231,14 @@ impl FolderView {
                         .child(head(t!("Dosya sistemi"), DL_FS, false).pl_2());
                     // (as wide as its columns: the header's line stopped nowhere on a wide window)
                     let table_w = DL_NAME + DL_BAR + 2. * DL_SIZE + DL_FS + 24. + 5. * 12. + 16.;
-                    drive_sections.push(v_flex().gap_2().child(section(title)).child(v_flex().max_w(px(table_w)).gap_0p5().child(header).children(cards)).into_any_element());
+                    drive_sections.push(v_flex().gap_2().child(section(fold_key, title)).child(v_flex().max_w(px(table_w)).gap_0p5().child(header).children(cards)).into_any_element());
                     continue;
                 }
-                nav.push(HomeGroup { cols: tile_cols(avail, 240., 340., 12.) as usize, items: roots, names, kind: drive_kind(key) });
+                let gap = if explorer { 4. } else { 12. };
+                let cols = tile_cols(avail, 240., 340., gap);
+                nav.push(HomeGroup { cols: cols as usize, items: roots, names, kind: drive_kind(key) });
                 drive_sections.push(
-                    v_flex().gap_4().child(section(title)).child(div().grid().grid_cols(tile_cols(avail, 240., 340., 12.)).gap_3().children(cards)).into_any_element(),
+                    v_flex().when_else(explorer, |d| d.gap_1(), |d| d.gap_4()).child(section(fold_key, title)).child(div().grid().grid_cols(cols).gap(px(gap)).children(cards)).into_any_element(),
                 );
             }
         }
@@ -13139,7 +13280,7 @@ impl FolderView {
 
         let mut network_grid = div().grid().grid_cols(tile_cols(avail, 240., 340., 12.)).gap_3();
         let has_network = !network.is_empty() && shown("network");
-        if has_network {
+        if has_network && !is_folded("home-network") {
             nav.push(HomeGroup { cols: tile_cols(avail, 240., 340., 12.) as usize, items: network.iter().map(|(_, t)| (t.clone(), true)).collect(), names: network.iter().map(|(n, _)| n.clone()).collect(), kind: 4 });
         }
         for (i, (name, target)) in network.into_iter().enumerate() {
@@ -13159,7 +13300,7 @@ impl FolderView {
                                     .child(div().text_xs().text_color(p.text_secondary).overflow_hidden().text_ellipsis().whitespace_nowrap().child(shown_target)),
                             ),
                     )
-                    .when(picked(4, i, &target), |d| d.bg(p.selection).border_color(p.accent).child(home_reveal_probe(home_probe_view.clone())))
+                    .when(picked(4, i, &target), |d| d.bg(p.selection).border_color(picked_border).child(home_reveal_probe(home_probe_view.clone())))
                     .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| this.home_tile_click(target.clone(), ev, cx))),
             );
         }
@@ -13171,7 +13312,7 @@ impl FolderView {
         // the list has items, the two filters hid them all: said, so the filters stay and can be cleared
         let recent_filtered_out = has_any_recent && recent.is_empty();
         let has_devices = has_devices && shown("devices");
-        if has_recent {
+        if has_recent && !is_folded("home-recent") {
             nav.push(HomeGroup { cols: 1, items: recent.iter().map(|r| (r.target.clone(), r.is_dir)).collect(), names: recent.iter().map(|r| r.name.clone()).collect(), kind: 5 });
         }
         self.home_groups = nav;
@@ -13226,6 +13367,46 @@ impl FolderView {
             let size_text: String = if is_dir { "—".into() } else { r.size.map(format::size).unwrap_or_default() };
             let selected = self.home_selected.as_deref() == Some(target.as_path()) && sel_tile.is_none_or(|t| t == (5, i));
             let checked = self.recent_selected.contains(&target);
+            // Explorer look: the box to tick a row is there on the pointer's row, and on every row once one is ticked
+            let box_hidden = explorer && self.recent_selected.is_empty();
+            let name_w = if explorer { 320. } else { 260. };
+            let rtl = crate::i18n::active().is_rtl();
+            let place_el = div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .text_color(if explorer { p.text_secondary } else { p.text_tertiary })
+                .when(rtl, |d| d.flex())
+                .child(crate::rtl::display_path(&parent));
+            let size_el = div()
+                // (at least this wide: Arabic's "1023 ميغابايت" needs more and would be cut)
+                .min_w(px(80.))
+                .flex_shrink_0()
+                .when_else(rtl, |d| d.flex(), |d| d.text_right())
+                .whitespace_nowrap()
+                .text_color(p.text_secondary)
+                .child(size_text);
+            let time_el = div()
+                .w(px(time_w))
+                .flex_shrink_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .text_color(p.text_secondary)
+                .when(rtl, |d| d.flex())
+                .child(time);
+            // Explorer's order: date, then location; the size only while the filters are open
+            let columns: Vec<AnyElement> = if explorer {
+                let mut c = vec![time_el.into_any_element(), place_el.into_any_element()];
+                if filters_open {
+                    c.push(size_el.into_any_element());
+                }
+                c
+            } else {
+                vec![place_el.into_any_element(), size_el.into_any_element(), time_el.into_any_element()]
+            };
             recent_list = recent_list.child(
                 h_flex()
                     .id(("recent", i))
@@ -13251,6 +13432,7 @@ impl FolderView {
                             .justify_center()
                             .rounded(px(4.))
                             .border_1()
+                            .when(box_hidden, |d| d.invisible().group_hover("rowgrp", |s| s.visible()))
                             .when(checked, |d| d.bg(p.accent).border_color(p.accent))
                             .when(!checked, |d| d.border_color(p.text_tertiary))
                             .when(checked, |d| d.child(Icon::new(L::Check).size(px(11.)).text_color(p.accent_text)))
@@ -13276,37 +13458,8 @@ impl FolderView {
                         None if use_win => div().size(px(16.)).flex_shrink_0().into_any_element(),
                         picture => home_icon(picture, icons::icon_for(cat), 16., Some(theme::kind_color(cat, p.dark))),
                     })
-                    .child(div().w(px(260.)).flex_shrink_0().overflow_hidden().text_ellipsis().whitespace_nowrap().when(crate::i18n::active().is_rtl(), |d| d.flex()).child(crate::rtl::display_text(&shown)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .whitespace_nowrap()
-                            .text_color(p.text_tertiary)
-                            .when(crate::i18n::active().is_rtl(), |d| d.flex()).child(crate::rtl::display_path(&parent)),
-                    )
-                    .child(
-                        div()
-                            // (at least this wide: Arabic's "1023 ميغابايت" needs more and would be cut)
-                            .min_w(px(80.))
-                            .flex_shrink_0()
-                            .when_else(crate::i18n::active().is_rtl(), |d| d.flex(), |d| d.text_right())
-                            .whitespace_nowrap()
-                            .text_color(p.text_secondary)
-                            .child(size_text),
-                    )
-                    .child(
-                        div()
-                            .w(px(time_w))
-                            .flex_shrink_0()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .whitespace_nowrap()
-                            .text_color(p.text_secondary)
-                            .when(crate::i18n::active().is_rtl(), |d| d.flex()).child(time),
-                    )
+                    .child(div().w(px(name_w)).flex_shrink_0().overflow_hidden().text_ellipsis().whitespace_nowrap().when(crate::i18n::active().is_rtl(), |d| d.flex()).child(crate::rtl::display_text(&shown)))
+                    .children(columns)
                     // dragged out like a row of the list
                     .on_mouse_down(MouseButton::Left, {
                         let target = target.clone();
@@ -13479,7 +13632,7 @@ impl FolderView {
             RecentSort::SizeDesc => format!("{} \u{2193}", t!("Boyut")),
             RecentSort::Opened => t!("Boyut").to_string(),
         };
-        let recent_header = h_flex()
+        let header_base = h_flex()
             .when(!crate::i18n::active().is_rtl(), |d| d.max_w(px(900.)))
             .px_2()
             .gap_3()
@@ -13487,11 +13640,10 @@ impl FolderView {
             .text_xs()
             .text_color(p.text_secondary)
             .child(div().w(px(16.)))
-            .child(div().w(px(16.)))
-            .child(div().w(px(260.)).when(crate::i18n::active().is_rtl(), |d| d.flex()).child(t!("Ad")))
-            .child(div().flex_1().min_w_0().when(crate::i18n::active().is_rtl(), |d| d.flex()).child(t!("Yol")))
-            .child(
-                div()
+            .child(div().w(px(16.)));
+        let name_head = div().w(px(if explorer { 320. } else { 260. })).when(crate::i18n::active().is_rtl(), |d| d.flex()).child(t!("Ad"));
+        let place_head = div().flex_1().min_w_0().when(crate::i18n::active().is_rtl(), |d| d.flex()).child(t!("Yol"));
+        let size_head = div()
                     .id("recent-size-sort")
                     .w(px(80.))
                     .flex_shrink_0()
@@ -13506,9 +13658,13 @@ impl FolderView {
                             RecentSort::SizeDesc => RecentSort::Opened,
                         };
                         cx.notify();
-                    })),
-            )
-            .child(div().w(px(time_w)).flex_shrink_0().when(crate::i18n::active().is_rtl(), |d| d.flex()).child(t!("Açılma")));
+                    }));
+        let time_head = div().w(px(time_w)).flex_shrink_0().when(crate::i18n::active().is_rtl(), |d| d.flex()).child(t!("Açılma"));
+        let recent_header = if explorer {
+            header_base.child(name_head).child(time_head).child(place_head).child(size_head)
+        } else {
+            header_base.child(name_head).child(place_head).child(size_head).child(time_head)
+        };
 
         // the Home page measures its own width (the list's probe isn't drawn here)
         let this = cx.entity();
@@ -13556,20 +13712,21 @@ impl FolderView {
             .child(
                 v_flex()
                     .p_6()
-                    .gap_4()
-                    .when(!self.picking, |d| d.children(crate::suggest::invitation(p, now_ms, cx)))
+                    .when_else(explorer, |d| d.gap_2(), |d| d.gap_4())
+                    // (no invitations or quick setup in the Explorer look)
+                    .when(!self.picking && !explorer, |d| d.children(crate::suggest::invitation(p, now_ms, cx)))
                     // what makes the most of rustyfiles, until closed (suggest.rs)
-                    .when(crate::suggest::quick_setup_shown(cx), |d| d.child(crate::suggest::quick_setup(p, avail, cx)).child(div().h_2()))
-                    .when(shown("quick"), |d| d.child(section(t!("Hızlı Erişim"))).child(pinned_grid).child(div().h_2()))
+                    .when(!explorer && crate::suggest::quick_setup_shown(cx), |d| d.child(crate::suggest::quick_setup(p, avail, cx)).child(div().h_2()))
+                    .when(shown("quick"), |d| d.child(section("home-quick", t!("Hızlı Erişim"))).when(!is_folded("home-quick"), |d| d.child(pinned_grid)).child(div().h_2()))
                     .children(drive_sections)
-                    .when(has_devices, |d| d.child(div().h_2()).child(section(t!("Cihazlar"))).child(device_grid))
-                    .when(has_network, |d| d.child(div().h_2()).child(section(t!("Ağ konumları")).on_mouse_down(MouseButton::Right, cx.listener(|_, _: &MouseDownEvent, _, cx| {
+                    .when(has_devices, |d| d.child(div().h_2()).child(section("home-devices", t!("Cihazlar"))).when(!is_folded("home-devices"), |d| d.child(device_grid)))
+                    .when(has_network, |d| d.child(div().h_2()).child(div().child(section("home-network", t!("Ağ konumları"))).on_mouse_down(MouseButton::Right, cx.listener(|_, _: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();
                         cx.emit(FolderEvent::NetworkMenu);
-                    }))).child(network_grid))
-                    .when(has_tags, |d| d.child(div().h_2()).child(section(t!("Etiketler"))).child(tag_grid))
+                    }))).when(!is_folded("home-network"), |d| d.child(network_grid)))
+                    .when(has_tags, |d| d.child(div().h_2()).child(section("home-tags", t!("Etiketler"))).when(!is_folded("home-tags"), |d| d.child(tag_grid)))
                     .when(recent_off_note, |d| {
-                        d.child(div().h_2()).child(section(t!("Son kullanılanlar"))).child(
+                        d.child(div().h_2()).child(section("home-recent", t!("Son kullanılanlar"))).child(
                             div().when(!crate::i18n::active().is_rtl(), |d| d.max_w(px(900.))).text_sm().text_color(p.text_secondary).child(t!(
                                 "Windows son açılan öğeleri tutmuyor. Burada görmek için Windows Ayarları › Kişiselleştirme › Başlat'ta \"Son açılan öğeleri Başlat'ta, Atlama Listelerinde ve Dosya Gezgini'nde göster\" seçeneğini açın."
                             )),
@@ -13585,9 +13742,40 @@ impl FolderView {
                                         .flex_wrap()
                                         .gap_3()
                                         .items_center()
-                                        .child(section(t!("Son kullanılanlar")))
-                                        .child(when_chips)
-                                        .child(size_chips),
+                                        .child(section("home-recent", t!("Son kullanılanlar")))
+                                        // Explorer look: the filters and column headings are behind a small button
+                                        .when(explorer && !is_folded("home-recent"), |d| {
+                                            d.child(
+                                                div()
+                                                    .id("recent-filters")
+                                                    .size(px(24.))
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .rounded(theme::RADIUS_SM)
+                                                    .cursor_pointer()
+                                                    .when(filters_open, |d| d.bg(p.selection))
+                                                    .hover(|s| s.bg(p.hover))
+                                                    .child(Icon::new(L::ListFilter).size(icon::SM).text_color(p.text_secondary))
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        let open = this.recent_when != RecentWhen::Any
+                                                            || this.recent_size != RecentSize::Any
+                                                            || cx.global::<crate::settings::Settings>().sidebar_folded.iter().any(|k| k == "home-recent-filters");
+                                                        // closing them lifts the filters too, so none is left working unseen
+                                                        this.recent_when = RecentWhen::Any;
+                                                        this.recent_size = RecentSize::Any;
+                                                        this.recent_selected.clear();
+                                                        crate::settings::update(cx, |s| {
+                                                            s.sidebar_folded.retain(|k| k != "home-recent-filters");
+                                                            if !open {
+                                                                s.sidebar_folded.push("home-recent-filters".into());
+                                                            }
+                                                        });
+                                                        cx.notify();
+                                                    })),
+                                            )
+                                        })
+                                        .when(filters_open && !is_folded("home-recent"), |d| d.child(when_chips).child(size_chips)),
                                 )
                                 .child(
                                     div()
@@ -13665,11 +13853,11 @@ impl FolderView {
                                         ),
                                 )
                             })
-                            .child(recent_header)
+                            .when(filters_open && !is_folded("home-recent"), |d| d.child(recent_header))
                             .when(recent_filtered_out, |d| {
                                 d.child(div().when(!crate::i18n::active().is_rtl(), |d| d.max_w(px(900.))).text_sm().text_color(p.text_secondary).child(t!("Filtreye uyan öğe yok.")))
                             })
-                            .when(has_recent, |d| d.child(recent_list))
+                            .when(has_recent && !is_folded("home-recent"), |d| d.child(recent_list))
                     }),
             ),
         )
