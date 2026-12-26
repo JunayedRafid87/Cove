@@ -11102,7 +11102,7 @@ mod no_value_hides_tests {
     }
 
     /// Look and feel › Glass and transparency (M15): the HyperGlass sliders and ClearType are made whatever the material is (dimmed
-    /// while they do nothing), and the page starts with the Glass choice.
+    /// while they do nothing), and the page starts with the Glass choice (the material's own card is on the Theme page).
     #[test]
     fn the_glass_page_leaves_no_row_out_by_a_value() {
         for found in value_hidden_rows(fn_body(VIEW, "appearance")) {
@@ -11110,7 +11110,7 @@ mod no_value_hides_tests {
         }
         assert!(!fn_body(VIEW, "appearance").contains("v.insert("), "no row is put in by a value");
         assert!(!fn_body(VIEW, "backdrop_card").contains(".when(s.backdrop_in_use() == BackdropPref::Solid"), "ClearType is always made");
-        let order: Vec<usize> = ["glass_preset_card(p, s)", "backdrop_card(p, s)", "\"menu-material\"", "hyperglass_tuning(p, s, cx)"]
+        let order: Vec<usize> = ["glass_preset_card(p, s)", "\"menu-material\"", "hyperglass_tuning(p, s, cx)"]
             .iter()
             .map(|r| fn_body(VIEW, "appearance").find(r).unwrap_or_else(|| panic!("{r}")))
             .collect();
