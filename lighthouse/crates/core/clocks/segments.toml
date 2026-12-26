@@ -1,0 +1,22 @@
+# Segment digits with seconds, the date in capitals underneath.
+name = "Segments"
+width = 520
+height = 150
+anchor = "top"
+y = 80
+
+[[layer]]
+type = "segments"
+text = "{hh}:{mm}:{ss}"
+x = 260
+y = 58
+size = 72
+width = 8
+
+[[layer]]
+type = "text"
+text = "{WEEKDAY}, {MONTH} {day}"
+x = 260
+y = 122
+size = 28
+weight = 700

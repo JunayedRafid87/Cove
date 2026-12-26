@@ -33,6 +33,7 @@ fn tray_labels() -> rf_win::tray::Labels {
         new_window: String::new(),
         settings: String::new(),
         quit: crate::t!("Çıkış").into(),
+        tools: Vec::new(),
     }
 }
 

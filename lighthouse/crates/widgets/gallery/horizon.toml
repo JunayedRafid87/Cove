@@ -1,0 +1,40 @@
+# A greeting, the time and the weather in one line, right on the wallpaper.
+name = "Horizon"
+width = 480
+height = 176
+
+[[layer]]
+type = "text"
+text = "{greeting}"
+x = 16
+y = 26
+align = "left"
+size = 18
+opacity = 0.85
+
+[[layer]]
+type = "text"
+text = "{h}:{mm}"
+x = 12
+y = 86
+align = "left"
+size = 88
+weight = 200
+
+[[layer]]
+type = "rect"
+x = 16
+y = 140
+w = 40
+h = 2
+r = 1
+color = "accent"
+
+[[layer]]
+type = "text"
+text = "{weekday}, {day} {month}   ·   {temp}  {weather}"
+x = 68
+y = 141
+align = "left"
+size = 15
+opacity = 0.85

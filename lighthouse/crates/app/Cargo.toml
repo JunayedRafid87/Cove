@@ -1,0 +1,23 @@
+[package]
+name = "lighthouse"
+description = "Network monitor, launcher, desktop widgets, file sharing and live wallpapers in one small program"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "lighthouse"
+path = "src/main.rs"
+
+[dependencies]
+lh-kit.workspace = true
+lh-os.workspace = true
+lh-net.workspace = true
+lh-find.workspace = true
+lh-widgets.workspace = true
+lh-share.workspace = true
+lh-walls.workspace = true
+windows.workspace = true
+
+[build-dependencies]
+winresource = "0.1"

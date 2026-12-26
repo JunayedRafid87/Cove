@@ -33,6 +33,14 @@ jobs:
           shared-key: release-x64
       - name: Build
         run: cargo build --release --locked -p rf-app -p rf-dialog -p rf-shellguard -p rf-elevate -p rf-launcher
+      - name: Build the tools
+        working-directory: lighthouse
+        env:
+          CARGO_BUILD_TARGET: x86_64-pc-windows-msvc
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target/tools
+          # (no separate Visual C++ runtime needed)
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release --locked
       - name: Collect files
         # (the original's portable layout: settings go to data\ beside current\, because of the .portable file)
         shell: pwsh
@@ -41,6 +49,9 @@ jobs:
           New-Item -ItemType File Cove/.portable | Out-Null
           $a = 'target/release'
           Copy-Item "$a/rustyfiles-launcher.exe" Cove/Cove.exe
+          Copy-Item target/tools/x86_64-pc-windows-msvc/release/lighthouse.exe Cove/current
+          Copy-Item lighthouse/LICENSE Cove/current/LIGHTHOUSE-LICENSE.txt
+          Copy-Item lighthouse/NOTICE Cove/current/LIGHTHOUSE-NOTICE.txt
           Copy-Item "$a/rustyfiles.exe", "$a/directlook.exe", "$a/rustyfiles-shellguard.exe", "$a/rustyfiles-elevated.exe", "$a/rustyfiles_dialog.dll", LICENSE, THIRD-PARTY-NOTICES.md Cove/current
       - name: Start it
         # (a build that cannot open its window and stay open is not handed out)
@@ -61,8 +72,14 @@ jobs:
           # (settings of the old look where a new copy finds them: they must not bring that look back)
           New-Item -ItemType Directory "$env:APPDATA/rustyfiles" -Force | Out-Null
           Set-Content "$env:APPDATA/rustyfiles/settings.toml" "theme = `"dark`"`nwindows_file_explorer_theme = false`nexplorer_metrics = false`npreview_open = true`nsidebar_drive_bars = true`nadaptive_offered = true`ndefault_view = `"adaptive`"`nsidebar_width = 420.0"
+          # (the tools on their own, as before Cove had them: Cove's copy takes their place)
+          function Tools($when) { "${when}: " + ((Get-CimInstance Win32_Process -Filter "Name='lighthouse.exe'" | ForEach-Object CommandLine) -join ' | ') | Add-Content pictures/tools.txt }
+          Start-Process Cove/current/lighthouse.exe -ArgumentList '--tray'
+          Start-Sleep 5
+          Tools 'alone'
           Start-Process Cove/Cove.exe
           Start-Sleep 25
+          Tools 'with Cove'
           Shot home
           foreach ($step in @(@('folder', 'C:\Sample'), @('archive', 'C:\Sample\Archive.zip'), @('system', 'C:\Windows'))) {
             Start-Process Cove/current/rustyfiles.exe -ArgumentList $step[1]
@@ -76,6 +93,16 @@ jobs:
           Start-Process Cove/Cove.exe
           Start-Sleep 10
           Shot reopened
+          foreach ($page in 'open', 'net', 'share', 'walls') {
+            Start-Process Cove/current/lighthouse.exe -ArgumentList '--in-cove', $page
+            Start-Sleep 4
+            Shot "tools-$page"
+          }
+          Get-Process lighthouse | Format-Table Id, MainWindowTitle, WorkingSet64, PrivateMemorySize64 | Out-String -Width 200 | Add-Content pictures/tools.txt
+          Start-Process Cove/current/lighthouse.exe -ArgumentList '--quit'
+          Start-Sleep 6
+          Tools 'after quit'
+          Copy-Item "$env:LOCALAPPDATA/Lighthouse/crash.txt" pictures/tools-crash.txt -ErrorAction SilentlyContinue
           $p = Get-Process rustyfiles -ErrorAction SilentlyContinue
           $p | Format-Table Id, MainWindowTitle, StartTime, WorkingSet64, PrivateMemorySize64 | Out-String -Width 200 | Tee-Object pictures/processes.txt
           Get-ChildItem Cove -Recurse -File | Format-Table Length, FullName | Out-String -Width 200 | Add-Content pictures/processes.txt
@@ -84,14 +111,6 @@ jobs:
           Start-Sleep 2
           Remove-Item Cove/data -Recurse -Force -ErrorAction SilentlyContinue
           if (-not $p) { throw 'Cove did not stay open' }
-      - name: Read File Explorer's Quick access
-        shell: pwsh
-        continue-on-error: true
-        run: |
-          (New-Object -ComObject Shell.Application).Namespace('C:\Sample\Work').Self.InvokeVerb('pintohome')
-          Start-Sleep 3
-          $env:COVE_PINNED = 'C:\Sample\Work'
-          cargo test --release --locked -p rf-win --lib -- --ignored --nocapture quick_access_pins 2>&1 | Tee-Object pictures/quick-access.txt
       - name: Put it on the branch pictures
         if: always()
         shell: pwsh

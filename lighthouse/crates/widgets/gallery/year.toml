@@ -1,0 +1,44 @@
+# How far along the year is.
+name = "The year"
+width = 300
+height = 124
+glass = true
+
+[[layer]]
+type = "text"
+text = "{year}"
+x = 20
+y = 28
+align = "left"
+size = 13
+weight = 600
+color = "accent"
+
+[[layer]]
+type = "text"
+text = "{yearpart}%"
+x = 18
+y = 62
+align = "left"
+size = 36
+weight = 300
+
+[[layer]]
+type = "text"
+text = "{yearleft} days left"
+x = 280
+y = 68
+align = "right"
+size = 12.5
+color = "dim"
+
+[[layer]]
+type = "bar"
+of = "year"
+x = 20
+y = 96
+w = 260
+h = 6
+r = 3
+track = 0.12
+color = "accent"

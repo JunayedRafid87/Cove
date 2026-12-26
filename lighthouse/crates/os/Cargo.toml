@@ -1,0 +1,12 @@
+[package]
+name = "lh-os"
+description = "What the tools ask of Windows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+smooth-core.workspace = true
+windows.workspace = true
+windows-core.workspace = true
+windows-collections.workspace = true

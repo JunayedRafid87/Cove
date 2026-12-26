@@ -1,0 +1,41 @@
+name = "Drifting stars"
+author = "Lighthouse"
+scale = 0.75
+fps = 30
+---
+float3 layer(float2 p, float n, float seed) {
+    float2 g = p * n, c = floor(g);
+    float3 sum = 0;
+    float2 h = hash2(c + seed);
+    float k = hash(c + seed + 13.0);
+    float2 d = frac(g) - 0.25 - 0.5 * h;
+    float r2 = dot(d, d);
+    float big = smoothstep(0.90, 1.0, k);
+    float shine = step(0.52, k) * (0.25 + 0.75 * h.x);
+    float pulse = 0.8 + 0.2 * sin(Time * (0.3 + h.y) + k * 50.0);
+    float3 col = lerp(float3(0.62, 0.76, 1.0), float3(1.0, 0.84, 0.66), smoothstep(0.35, 0.9, h.y));
+    float glow = exp(-r2 * 620.0) + big * (1.1 * exp(-r2 * 260.0) + 0.16 * exp(-sqrt(r2) * 15.0)) * smoothstep(0.25, 0.1, max(abs(d.x), abs(d.y)) - 0.05);
+    return col * shine * pulse * glow;
+}
+float3 scene(float2 p, float2 uv) {
+    float a = Time * 0.0035;
+    float2 q = float2(p.x * cos(a) - p.y * sin(a), p.x * sin(a) + p.y * cos(a));
+    float2 go = Time * float2(0.0045, 0.0016);
+    float3 c = lerp(float3(0.012, 0.018, 0.046), float3(0.026, 0.024, 0.064), uv.y);
+    // The band of the galaxy, with dust in it.
+    float2 b = q + go * 0.4;
+    float2 warp = float2(fbm(b * 2.1), fbm(b * 2.1 + 9.2)) - 0.5;
+    float across = q.y * 0.86 - q.x * 0.42 + warp.x * 0.32;
+    float band = exp(-across * across * 13.0);
+    float dust = fbm(b * 3.6 + warp * 1.6 + 4.0);
+    float cloud = smoothstep(0.22, 0.85, fbm(b * 2.4 + warp * 2.2)) * band;
+    float3 tint = lerp(float3(0.16, 0.22, 0.52), float3(0.58, 0.26, 0.46), smoothstep(0.36, 0.66, fbm(b * 1.5 + 2.0)));
+    c += tint * cloud * 0.95;
+    c += float3(0.95, 0.70, 0.52) * pow(band, 3.0) * smoothstep(0.35, 0.8, dust) * 0.26;
+    c *= 1.0 - 0.60 * band * smoothstep(0.46, 0.70, fbm(b * 4.3 - warp * 2.0 + 20.0));
+    c += layer(q + go, 9.0, 1.0);
+    c += layer(q + go * 0.65 + 0.37, 18.0, 30.0) * 0.75;
+    c += layer(q + go * 0.4 + 0.71, 36.0, 60.0) * (0.45 + 0.5 * band);
+    c += layer(q + go * 0.25 + 0.13, 62.0, 90.0) * (0.12 + 0.6 * band);
+    return c * (1.0 - 0.5 * dot(p, p));
+}

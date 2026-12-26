@@ -38,6 +38,7 @@ fn labels() -> rf_win::tray::Labels {
         new_window: t!("Yeni pencere").into(),
         settings: t!("Ayarlar").into(),
         quit: t!("Çıkış").into(),
+        tools: if crate::tools::here() { crate::tools::PAGES.iter().map(|p| crate::i18n::tx(p.1, p.1).to_string()).collect() } else { Vec::new() },
     }
 }
 
@@ -113,7 +114,9 @@ pub fn sync_tray(run_in_background: bool, hide_tray_icon: bool) {
     if side_process() || one_shot() {
         return;
     }
-    let on = tray_icon_visible(run_in_background, hide_tray_icon, false);
+    // (the tools run on with no window open, and this icon is the way to them and to their end)
+    let tools = crate::tools::here();
+    let on = tray_icon_visible(run_in_background || tools, hide_tray_icon && !tools, false);
     if TRAY_ON.swap(on, Ordering::Relaxed) == on {
         return;
     }
@@ -180,6 +183,7 @@ fn on_tray(e: rf_win::tray::TrayEvent, cx: &mut App) {
         TrayEvent::Settings => {
             crate::workspace::show_settings(cx);
         }
+        TrayEvent::Tool(i) => crate::tools::open(crate::tools::PAGES.get(i).map(|p| p.0)),
         TrayEvent::Quit => quit_all(cx),
     }
 }
@@ -193,6 +197,7 @@ pub fn quit_all(cx: &mut App) {
     #[cfg(windows)]
     if crate::hyperdrive::mount::defer(crate::hyperdrive::mount::End::Quit, cx) { return; }
     QUITTING.store(true, Ordering::Relaxed);
+    crate::tools::stop();
     if rf_win::engine_guard::shell_present() {
         crate::dock::control::stop_now();
     }

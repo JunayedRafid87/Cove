@@ -9926,6 +9926,41 @@ impl Workspace {
         .detach();
     }
 
+    /// The sidebar's row for Cove's tools ([`crate::tools`]): a click opens their window, a right click offers each of them.
+    fn tools_item(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        use crate::fluent_menu::{Item, Menu, MenuIcon};
+        let label = crate::i18n::tx("Tools", "Tools");
+        let icon_px = sidebar_icon_px(cx.global::<crate::settings::Settings>());
+        let rail = self.sidebar_rail;
+        h_flex()
+            .id("sb-tools")
+            .role(Role::ListItem)
+            .aria_label(label)
+            .flex_shrink_0()
+            .min_h(px(32.))
+            .pl(if rail { px(8.) } else { px(24.) })
+            .pr(px(8.))
+            .gap(px(4.))
+            .items_center()
+            .when(rail, |d| d.justify_center())
+            .rounded(theme::RADIUS_SM)
+            .map(|d| if crate::settings::explorer_metrics() { d.text_size(px(12.)) } else { d.text_sm() })
+            .hover(|s| s.bg(p.hover))
+            .child(Icon::new(L::Wrench).size(px(icon_px)).text_color(p.text_secondary))
+            .when(!rail, |d| d.child(label))
+            .on_click(|_, _, _| crate::tools::open(None))
+            .on_mouse_down(MouseButton::Right, |_, window, cx| {
+                cx.stop_propagation();
+                let icons = [L::Activity, L::Search, L::LayoutGrid, L::Share2, L::Image];
+                let items = crate::tools::PAGES
+                    .iter()
+                    .zip(icons)
+                    .map(|(&(page, label), icon)| Item::action(crate::i18n::tx(label, label), MenuIcon::Lucide(icon), move |_, _| crate::tools::open(Some(page))))
+                    .collect();
+                crate::fluent_menu::show(Menu { quick: Vec::new(), items }, window.mouse_position(), window, cx);
+            })
+    }
+
     fn sidebar_item(
         &self,
         id: ElementId,
@@ -11268,6 +11303,9 @@ impl Workspace {
             } else {
                 bottom.push(row.into_any_element());
             }
+        }
+        if crate::tools::here() {
+            col = col.child(self.tools_item(p, cx));
         }
         // (it can be left out, Settings › Appearance › Sidebar sections: discussion 720)
         if bin_layout.recycle_in_list || bin_layout.recycle_at_bottom {

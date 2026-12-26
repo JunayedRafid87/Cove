@@ -33,6 +33,8 @@ pub enum TrayEvent {
     NewWindow,
     /// "Settings" in its menu.
     Settings,
+    /// One of [`Labels::tools`], by its place.
+    Tool(usize),
     Quit,
 }
 
@@ -45,6 +47,8 @@ pub struct Labels {
     /// Empty: no such item.
     pub settings: String,
     pub quit: String,
+    /// Items of their own group; empty: no such group.
+    pub tools: Vec<String>,
 }
 
 enum Cmd {
@@ -74,6 +78,8 @@ pub fn set_icon_resource(id: u16) {
 const WM_CMD: u32 = WM_APP + 21;
 const WM_TRAY: u32 = WM_APP + 22;
 const ICON_ID: u32 = 1;
+/// The menu command of the first of [`Labels::tools`].
+const FIRST_TOOL: usize = 100;
 
 thread_local! {
     /// Thread-side state: whether the icon is shown on request (vs. only for a notification).
@@ -317,6 +323,12 @@ fn menu(hwnd: HWND) {
         if !l.settings.is_empty() {
             let _ = AppendMenuW(m, MF_STRING, 4, PCWSTR(d.as_ptr()));
         }
+        if !l.tools.is_empty() {
+            let _ = AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null());
+        }
+        for (i, tool) in l.tools.iter().enumerate() {
+            let _ = AppendMenuW(m, MF_STRING, FIRST_TOOL + i, PCWSTR(ws(tool).as_ptr()));
+        }
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null());
         let _ = AppendMenuW(m, MF_STRING, 3, PCWSTR(c.as_ptr()));
         let mut pt = POINT::default();
@@ -337,6 +349,7 @@ fn menu(hwnd: HWND) {
             2 => fire(TrayEvent::NewWindow),
             3 => fire(TrayEvent::Quit),
             4 => fire(TrayEvent::Settings),
+            n if n >= FIRST_TOOL as i32 => fire(TrayEvent::Tool(n as usize - FIRST_TOOL)),
             _ => {}
         }
     }

@@ -1,0 +1,33 @@
+# Large thin time with the date under it, for an evening wallpaper.
+name = "Dusk"
+width = 560
+height = 220
+anchor = "top"
+y = 70
+
+[[layer]]
+type = "text"
+text = "{h}:{mm}"
+x = 280
+y = 74
+size = 112
+weight = 200
+color = "#ffffff"
+
+[[layer]]
+type = "rect"
+x = 232
+y = 146
+w = 96
+h = 2
+color = "accent"
+
+[[layer]]
+type = "text"
+text = "{weekday}, {day} {month}"
+x = 280
+y = 178
+size = 22
+weight = 400
+color = "#ffffff"
+opacity = 0.85

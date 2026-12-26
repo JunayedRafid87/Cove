@@ -39,6 +39,7 @@ mod convert_documents;
 mod aliases;
 mod app_icon;
 mod background;
+mod tools;
 mod cut_marks;
 pub mod bench;
 mod bench_view;
@@ -831,6 +832,7 @@ pub(crate) fn activate_main_services(cx: &mut App) {
     shell::keylayer::watch_main(cx);
     // the folder organizer's watchers (only if a rule runs by itself); not in helper processes
     organizer::init(cx);
+    tools::start();
     // Ferry (off until the user turns it on): only the main process listens
     ferry::init(cx);
     cx.background_spawn(async { crate::admin_helper::check_version() }).detach();

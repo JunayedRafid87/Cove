@@ -1,0 +1,31 @@
+# The weekday in large cut letters, the date and the time small below it.
+name = "Cut letters"
+width = 820
+height = 190
+anchor = "top"
+y = 90
+
+[[layer]]
+type = "cut"
+text = "{WEEKDAY}"
+x = 410
+y = 60
+size = 72
+width = 9
+r = 30
+
+[[layer]]
+type = "text"
+text = "{day} {MON} {year}"
+x = 410
+y = 128
+size = 22
+weight = 500
+
+[[layer]]
+type = "text"
+text = "-{h}:{mm}-"
+x = 410
+y = 158
+size = 20
+weight = 500

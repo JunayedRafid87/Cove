@@ -1,0 +1,72 @@
+name = "Rain on glass"
+author = "Lighthouse"
+scale = 0.6
+fps = 30
+---
+// A street at night, out of focus.
+float3 street(float2 p) {
+    float3 c = lerp(float3(0.075, 0.070, 0.125), float3(0.020, 0.036, 0.085), saturate(p.y + 0.55));
+    c += float3(0.34, 0.17, 0.08) * exp(-abs(p.y + 0.16) * 6.0);
+    [loop] for (int i = 0; i < 28; i++) {
+        float2 h = hash2(float2(i * 7.3 + 1.0, i * 3.1));
+        float2 at = float2((frac(h.x + (i % 3 == 0 ? Time * 0.0022 : 0.0)) - 0.5) * (Aspect + 0.3), (h.y * h.y) * 0.66 - 0.34);
+        float r = 0.026 + 0.050 * hash(float2(i, 9.0));
+        float d = length(p - at) / r;
+        float disc = smoothstep(1.0, 0.86, d) * (0.62 + 0.38 * smoothstep(0.35, 0.95, d));
+        float k = hash(float2(i, 4.0));
+        float3 col = k < 0.45 ? float3(1.0, 0.58, 0.22) : k < 0.62 ? float3(1.0, 0.26, 0.20) : k < 0.82 ? float3(0.42, 0.70, 1.0) : float3(0.35, 0.95, 0.72);
+        c += col * disc * (0.20 + 0.42 * hash(float2(i, 2.0))) * (0.9 + 0.1 * sin(Time * (0.3 + k) + i));
+    }
+    return c;
+}
+// Resting drops: xy the slope of the water, z how much of it there is.
+float3 resting(float2 p, float n, float seed) {
+    float2 g = mul(p, float2x2(0.94, 0.34, -0.34, 0.94)) * n, c = floor(g);
+    float2 h = hash2(c + seed);
+    float life = frac(Time * (0.018 + 0.03 * h.x) + h.y);
+    float2 d = mul(float2x2(0.94, 0.34, -0.34, 0.94), frac(g) - 0.2 - 0.6 * h);
+    d *= float2(1.0 + 0.25 * sin(d.y * 9.0 + h.x * 6.0), 0.85);
+    float r = (0.05 + 0.20 * pow(hash(c + seed + 5.0), 2.0)) * smoothstep(0.0, 0.12, life) * smoothstep(1.0, 0.75, life);
+    float m = smoothstep(r, r * 0.45, length(d)) * step(0.45, hash(c + seed + 9.0));
+    return float3(d / max(r, 0.01) * m, m);
+}
+// Drops that run down, leaving a wiped trail with beads.
+float3 running(float2 p, float n, float seed, out float trail) {
+    float2 g = float2(p.x * n, p.y * n * 0.22);
+    float col = floor(g.x), h = hash(float2(col, seed));
+    float t = Time * (0.030 + 0.030 * h);
+    g.y += t + h * 9.0;
+    float2 c = float2(col, floor(g.y));
+    float2 k = hash2(c + seed);
+    float2 f = frac(g);
+    float s = frac(Time * 0.11 + k.x);
+    // Waits, then slides.
+    float y = 0.86 - 0.72 * (s + 0.13 * sin(s * 2.0 * PI + 1.6 * sin(s * 4.0 * PI)));
+    float sway = 0.5 + 0.24 * (k.y - 0.5) + 0.07 * sin(p.y * 24.0 + k.x * 30.0) + 0.04 * sin(p.y * 51.0);
+    float2 d = float2(f.x - sway, (f.y - y) / 0.22);
+    float on = step(0.45, hash(c + seed + 3.0));
+    float r = 0.135 + 0.05 * k.x;
+    float m = smoothstep(r, r * 0.4, length(d * float2(1.0, d.y > 0.0 ? 0.62 : 1.0))) * on;
+    float behind = smoothstep(0.0, 0.02, f.y - y) * smoothstep(0.94, 0.35, f.y);
+    trail = smoothstep(r * 0.75, r * 0.25, abs(d.x)) * behind * on;
+    float beads = smoothstep(0.55, 0.25, length(float2(d.x / 0.06, frac(p.y * n * 1.6) * 2.0 - 1.0))) * trail;
+    return float3(d / r * m + float2(d.x / 0.08, 0.0) * beads * 0.5, max(m, beads * 0.6));
+}
+float3 scene(float2 p, float2 uv) {
+    float t1, t2;
+    float3 w = resting(p, 21.0, 1.0);
+    w += resting(p, 44.0, 20.0) * 0.7;
+    w += running(p, 7.0, 3.0, t1);
+    w += running(p * 1.0 + 0.31, 12.0, 8.0, t2);
+    float water = saturate(w.z), wiped = saturate(max(t1, t2) + water);
+    float3 fog = street(p * 0.98);
+    // A drop shows the street upside down.
+    float3 c = lerp(fog * 0.70 + float3(0.030, 0.038, 0.055), fog, wiped);
+    if (water > 0.01) {
+        float3 seen = street(float2(p.x - w.x * 0.30, -0.10 - w.y * 0.32));
+        float edge = saturate(dot(w.xy, w.xy));
+        seen = seen * (1.15 - 0.75 * edge) + float3(0.55, 0.65, 0.8) * 0.16 * smoothstep(0.35, 0.9, w.y) * (1.0 - edge * 0.5);
+        c = lerp(c, seen, smoothstep(0.05, 0.5, water));
+    }
+    return c * (1.0 - 0.35 * dot(uv - 0.5, uv - 0.5) * 2.0);
+}

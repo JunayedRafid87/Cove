@@ -1,0 +1,39 @@
+# A leaf of a tear-off calendar.
+name = "Leaf"
+width = 150
+height = 180
+glass = true
+
+[[layer]]
+type = "rect"
+x = 10
+y = 10
+w = 130
+h = 32
+r = 8
+color = "accent"
+
+[[layer]]
+type = "text"
+text = "{MONTH}"
+x = 75
+y = 26
+size = 13
+weight = 600
+color = "on accent"
+
+[[layer]]
+type = "text"
+text = "{day}"
+x = 75
+y = 94
+size = 72
+weight = 300
+
+[[layer]]
+type = "text"
+text = "{weekday}"
+x = 75
+y = 152
+size = 13.5
+color = "dim"

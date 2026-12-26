@@ -1,0 +1,5 @@
+Lighthouse is made with parts of Islet (https://github.com/JunayedRafid87/islet), itself a changed version of
+Smooth (https://github.com/fursonek/smooth), both GPL-3.0. crates/shapes, crates/motion and crates/kit/src/painter.rs come
+from there under MIT or Apache-2.0; crates/core and crates/os are subsets, changed for Lighthouse, under GPL-3.0.
+crates/rf-nearby is part of Rusty Files (https://github.com/gelenmedya/rustyfiles), copyright (c) 2026 Özer Güzel, under the
+MIT licence (crates/rf-nearby/LICENSE).

@@ -1,0 +1,79 @@
+name = "Lighthouse"
+author = "Lighthouse"
+scale = 0.6
+fps = 30
+---
+static const float SEA = -0.17;
+
+float3 sky(float2 p) {
+    float h = saturate((p.y - SEA) / (0.5 - SEA));
+    float3 c = lerp(float3(0.115, 0.185, 0.275), float3(0.016, 0.030, 0.075), pow(h, 0.55));
+    c += float3(0.30, 0.17, 0.12) * exp(-h * 9.0) * (0.55 + 0.45 * cos(p.x * 1.6 + 0.9));
+    float cloud = fbm(float2(p.x * 1.5 + Time * 0.006, p.y * 6.5));
+    c += float3(0.045, 0.060, 0.085) * smoothstep(0.42, 0.85, cloud) * exp(-h * 2.0);
+    float clear = smoothstep(0.62, 0.40, cloud) * smoothstep(0.05, 0.45, h);
+    c += float3(0.85, 0.92, 1.0) * (starfield(p, 17.0, 0.72) + 0.55 * starfield(p + 3.1, 38.0, 0.80)) * clear;
+    return c;
+}
+// Light in the haze: a cone from the lamp to one side.
+float ray(float2 d, float side, float toUs) {
+    float along = d.x * side;
+    float reach = max(abs(toUs), 0.02);
+    float wide = 0.0035 + max(along, 0.0) * (0.055 + 0.10 * (1.0 - reach));
+    float across = (d.y - along * 0.05) / wide;
+    return step(0.0, along) * exp(-across * across) * exp(-along / (0.95 * reach)) * smoothstep(0.0, 0.25, reach);
+}
+float3 scene(float2 p, float2 uv) {
+    float2 lamp = float2(Aspect * 0.5 - 0.42, 0.108);
+    float a = Time * 0.42;
+    float side = cos(a), front = -sin(a);
+    float beams = ray(p - lamp, sign(side), side) + ray(p - lamp, -sign(side), side) * 0.55;
+    float flash = pow(abs(front), 26.0);
+    float3 warm = float3(1.0, 0.80, 0.50);
+
+    float3 c;
+    if (p.y > SEA) {
+        c = sky(p);
+    } else {
+        // Further away the waves are finer and slower.
+        float depth = SEA - p.y;
+        float z = 0.055 / (depth + 0.012);
+        float2 w = float2(p.x * z * 3.2, z * 5.2);
+        float n = noise(w * float2(1.0, 2.2) + float2(Time * 0.16, Time * 0.42)) * 0.6
+                + noise(w * float2(2.6, 5.1) + float2(-Time * 0.22, Time * 0.63)) * 0.4;
+        float2 m = float2(p.x + (n - 0.5) * 0.05 * (0.3 + depth * 5.0), SEA + depth * 0.9 + (n - 0.5) * 0.12);
+        c = sky(float2(m.x, max(m.y, SEA + 0.004))) * lerp(0.62, 0.26, saturate(depth * 3.2));
+        c += float3(0.05, 0.08, 0.11) * pow(n, 3.0) * exp(-depth * 3.0);
+        // The lamp on the water, broken up by the waves.
+        float path = exp(-pow((p.x - lamp.x + (n - 0.5) * 0.10) / (0.016 + depth * 0.16), 2.0));
+        c += warm * path * smoothstep(0.42, 0.78, n) * (0.34 + 0.75 * flash) * exp(-depth * 3.5);
+        c += warm * 0.16 * beams * smoothstep(0.4, 0.8, n);
+    }
+    c += warm * beams * 0.42;
+
+    // The headland.
+    float x = p.x - lamp.x;
+    float rock = SEA - 0.015 + 0.135 * smoothstep(-0.52, 0.02, x) - 0.03 * smoothstep(0.05, 0.6, x)
+               + 0.030 * (fbm(p.x * 7.0 + 3.0) - 0.5) + 0.010 * (noise(p.x * 60.0) - 0.5);
+    float land = smoothstep(0.002, -0.002, p.y - rock) * smoothstep(-0.20, -0.185, p.y - 0.012 * noise(float2(p.x * 26.0, Time * 0.25)));
+    float3 stone = float3(0.012, 0.018, 0.030) + warm * 0.035 * exp(-length(p - lamp) * 7.0);
+    c = lerp(c, stone, land);
+    // The tower, its gallery and roof.
+    float h = (p.y + 0.06) / (lamp.y - 0.018 + 0.06);
+    float half_ = lerp(0.0225, 0.0135, saturate(h));
+    float body = smoothstep(0.0012, -0.0012, abs(x) - half_) * step(0.0, h) * step(h, 1.0);
+    float light = 0.35 + 0.65 * smoothstep(half_, -half_, x);
+    float stripes = smoothstep(0.02, 0.0, abs(frac(h * 2.5 + 0.1) - 0.5) - 0.25);
+    float3 wall = lerp(float3(0.17, 0.19, 0.23), float3(0.20, 0.060, 0.050), stripes) * light;
+    c = lerp(c, wall + warm * 0.10 * smoothstep(0.7, 1.0, h), body);
+    float y = p.y - lamp.y;
+    float dark = max(step(abs(x), 0.0205) * step(abs(y + 0.0165), 0.0022), step(abs(x), 0.0125 - (y - 0.0125) * 0.85) * step(0.0125, y) * step(y, 0.0265));
+    c = lerp(c, float3(0.020, 0.026, 0.040), dark);
+    float room = smoothstep(0.0012, -0.0012, abs(x) - 0.0105) * step(-0.0145, y) * step(y, 0.0125);
+    c = lerp(c, warm * (0.75 + 0.25 * flash), room);
+    // Glow round the lamp, and the moment it looks at us.
+    float d = length(p - lamp);
+    c += warm * (0.30 * exp(-d * 26.0) + 0.10 * exp(-d * 7.0));
+    c += float3(1.0, 0.88, 0.66) * flash * (0.9 * exp(-d * 17.0) + 0.16 * exp(-d * 3.2));
+    return c;
+}

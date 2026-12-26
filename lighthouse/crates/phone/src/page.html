@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Lighthouse</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23e8955a'/%3E%3Cpath d='M16 7v12m-5-5 5 5 5-5M9 24h14' stroke='%23fff' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style nonce="{nonce}">
+:root{--bg:#f4f1ee;--card:#fff;--text:#211d1a;--dim:#746b64;--line:#e6e0da;--accent:#b85a1e;--on:#fff;--soft:#f8ebe1;--bad:#b3362b}
+@media(prefers-color-scheme:dark){:root{--bg:#151312;--card:#201d1b;--text:#f3eeea;--dim:#a49a92;--line:#35302c;--accent:#eb9c66;--on:#2a1406;--soft:#33251b;--bad:#ef8a7f}}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--text);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:max(28px,env(safe-area-inset-top)) 16px max(28px,env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent}
+main{max-width:480px;margin:auto;display:grid;gap:16px}
+header{padding:0 4px 8px}
+header p{color:var(--dim);font-size:14px}
+h1{font-size:26px;line-height:1.2;font-weight:650;letter-spacing:-.01em;overflow-wrap:anywhere}
+h2{font-size:15px;font-weight:600;margin-bottom:12px}
+section{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.main{width:100%;min-height:54px;border-radius:14px;background:var(--accent);color:var(--on);font-weight:600}
+.main:disabled{opacity:.5}
+.quiet{min-height:44px;width:100%;margin-top:8px;color:var(--dim)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+ul{list-style:none;padding:0}
+li{display:flex;align-items:center;gap:12px;min-height:56px;border-top:1px solid var(--line)}
+li:first-child{border:0}
+li:last-child{margin-bottom:-8px}
+.name{flex:1;min-width:0}
+.name b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.name small{color:var(--dim);font-size:13px}
+a.get{display:grid;place-items:center;min-width:44px;height:44px;border-radius:12px;background:var(--soft);color:var(--accent);flex:none}
+svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.none{color:var(--dim);font-size:15px}
+#say{margin-top:14px;font-size:15px}
+#say.bad{color:var(--bad)}
+.bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:12px}
+.bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:3px;transition:width .15s linear}
+.bar.wait i{width:30%;animation:w 1.4s ease-in-out infinite alternate}
+@keyframes w{from{margin-left:0}to{margin-left:70%}}
+@media(prefers-reduced-motion:reduce){.bar.wait i{animation:none}}
+footer{color:var(--dim);font-size:13px;text-align:center;padding:4px 16px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header><p>Connected to</p><h1 id="pc">this PC</h1></header>
+<section aria-label="Send">
+<h2>Send to the PC</h2>
+<button class="main" id="pick">Choose files or photos</button>
+<input type="file" id="files" multiple hidden>
+<div id="say" role="status" aria-live="polite" hidden></div>
+<div class="bar" id="bar" hidden><i></i></div>
+<button class="quiet" id="cancel" hidden>Cancel</button>
+</section>
+<section aria-label="Take">
+<h2>From the PC</h2>
+<p class="none" id="none">Nothing here yet. Files dropped on the phone card in Lighthouse show up here.</p>
+<ul id="list" hidden></ul>
+</section>
+<footer>Works on this Wi-Fi only. Not encrypted, so use it on networks you trust.</footer>
+</main>
+<script nonce="{nonce}">
+'use strict';
+const token = location.pathname.split('/')[1], base = '/' + token + '/';
+const $ = id => document.getElementById(id);
+const nap = ms => new Promise(r => setTimeout(r, ms));
+const ours = { 'X-Lighthouse': token };
+const size = n => {
+  if (n < 1024) return n + ' B';
+  const u = ['KB', 'MB', 'GB', 'TB'];
+  let i = -1;
+  do { n /= 1024; i++; } while (n >= 1023.5 && i < 3);
+  return (n < 10 ? n.toFixed(1) : Math.round(n)) + ' ' + u[i];
+};
+const many = n => n === 1 ? '1 file' : n + ' files';
+
+let shown = '', gone = false;
+async function look() {
+  try {
+    const r = await fetch(base + 'list');
+    if (!r.ok) throw 0;
+    const l = await r.json();
+    if (gone) { gone = false; tell(''); $('pick').disabled = false; }
+    $('pc').textContent = l.pc;
+    const s = JSON.stringify(l.files);
+    if (s === shown) return;
+    shown = s;
+    $('none').hidden = l.files.length > 0;
+    $('list').hidden = !l.files.length;
+    $('list').replaceChildren(...l.files.map(f => {
+      const li = document.createElement('li'), n = document.createElement('div'), b = document.createElement('b'), i = document.createElement('small'), a = document.createElement('a');
+      n.className = 'name';
+      b.textContent = f.name;
+      i.textContent = size(f.size);
+      n.append(b, i);
+      a.className = 'get';
+      a.href = base + 'file/' + f.id;
+      a.setAttribute('download', f.name.split('/').pop());
+      a.setAttribute('aria-label', 'Download ' + f.name);
+      a.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg>';
+      li.append(n, a);
+      return li;
+    }));
+  } catch {
+    if (!busy) { gone = true; $('pick').disabled = true; tell('The PC does not answer. Turn the phone card on there and scan the new code.', true); }
+  }
+}
+(async () => {
+  for (;;) {
+    if (!document.hidden) await look();
+    await nap(gone ? 6000 : 3000);
+  }
+})();
+document.addEventListener('visibilitychange', () => document.hidden || look());
+
+function tell(s, bad) {
+  $('say').hidden = !s;
+  $('say').textContent = s;
+  $('say').className = bad ? 'bad' : '';
+}
+function bar(v) {
+  $('bar').hidden = v === null;
+  $('bar').className = v < 0 ? 'bar wait' : 'bar';
+  $('bar').firstChild.style.width = v < 0 || v === null ? '' : (v * 100).toFixed(1) + '%';
+}
+
+let busy = false, stop = null;
+$('pick').onclick = () => $('files').click();
+$('files').onchange = async () => {
+  const files = [...$('files').files];
+  if (!files.length || busy) return;
+  busy = true;
+  let halted = false, id = 0, xhr = null;
+  $('pick').disabled = true;
+  $('cancel').hidden = false;
+  $('cancel').onclick = () => {
+    halted = true;
+    if (xhr) xhr.abort();
+    if (id) fetch(base + 'offer/' + id + '/cancel', { method: 'POST', headers: ours }).catch(() => {});
+  };
+  try {
+    if (files.length > 500) throw 'That is more than 500 files. Send them in parts.';
+    const total = files.reduce((a, f) => a + f.size, 0) || 1;
+    tell('Answer the question on the PC: ' + many(files.length) + ', ' + size(total));
+    bar(-1);
+    let r = await fetch(base + 'offer', { method: 'POST', headers: { ...ours, 'Content-Type': 'application/json' }, body: JSON.stringify(files.map(f => ({ name: f.name, size: f.size }))) });
+    if (r.status === 429) throw 'The PC is still asking about other files.';
+    if (!r.ok) throw 'The PC did not understand that.';
+    id = (await r.json()).id;
+    for (let missed = 0;;) {
+      if (halted) throw 'Cancelled.';
+      await nap(700);
+      let a;
+      try {
+        a = (await (await fetch(base + 'offer/' + id)).json()).answer;
+        missed = 0;
+      } catch (e) {
+        if (++missed > 5) throw e;
+        continue;
+      }
+      if (a === 'yes') break;
+      if (a === 'no') throw 'The PC said no.';
+      if (a === 'late') throw 'Nobody answered on the PC.';
+      if (a !== 'asked') throw 'Cancelled.';
+    }
+    let before = 0;
+    const from = Date.now();
+    for (let i = 0; i < files.length; i++) {
+      if (halted) throw 'Cancelled.';
+      await new Promise((yes, no) => {
+        xhr = new XMLHttpRequest();
+        xhr.open('PUT', base + 'offer/' + id + '/' + i);
+        xhr.setRequestHeader('X-Lighthouse', token);
+        xhr.upload.onprogress = e => {
+          const done = before + e.loaded, s = (Date.now() - from) / 1000;
+          bar(done / total);
+          tell('Sending ' + (files.length > 1 ? (i + 1) + ' of ' + files.length + ', ' : '') + size(done) + ' of ' + size(total) + (s > 1 ? ', ' + size(done / s) + '/s' : ''));
+        };
+        xhr.onload = () => xhr.status === 200 ? yes() : no(xhr.status === 507 ? 'The PC could not store it. Its disk may be full.' : xhr.status === 409 ? 'Cancelled on the PC.' : 'The PC did not take it.');
+        xhr.onerror = () => no('The connection was lost.');
+        xhr.onabort = () => no('Cancelled.');
+        xhr.send(files[i]);
+      });
+      before += files[i].size;
+    }
+    tell('Sent. ' + (files.length === 1 ? 'The file is' : 'The files are') + ' on the PC now.');
+    bar(null);
+  } catch (e) {
+    bar(null);
+    tell(typeof e === 'string' ? e : 'The connection was lost.', e !== 'Cancelled.');
+  }
+  busy = false;
+  $('files').value = '';
+  $('pick').disabled = false;
+  $('cancel').hidden = true;
+};
+</script>
+</body>
+</html>

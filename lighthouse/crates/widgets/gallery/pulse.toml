@@ -1,0 +1,33 @@
+# The processor over the last two minutes.
+name = "Pulse"
+width = 300
+height = 124
+glass = true
+
+[[layer]]
+type = "graph"
+of = "cpu"
+x = 0
+y = 52
+w = 300
+h = 72
+width = 1.8
+color = "accent"
+
+[[layer]]
+type = "text"
+text = "Processor"
+x = 20
+y = 26
+align = "left"
+size = 12.5
+color = "dim"
+
+[[layer]]
+type = "text"
+text = "{cpu}%"
+x = 280
+y = 28
+align = "right"
+size = 22
+weight = 300

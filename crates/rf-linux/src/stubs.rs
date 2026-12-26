@@ -1482,7 +1482,7 @@ pub mod toasts {}
 
 pub mod tray {
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum TrayEvent { Open, NewWindow, Settings, Quit }
+    pub enum TrayEvent { Open, NewWindow, Settings, Tool(usize), Quit }
     #[derive(Debug, Clone, Default)]
     pub struct Labels {
         pub tooltip: String,
@@ -1490,6 +1490,7 @@ pub mod tray {
         pub new_window: String,
         pub settings: String,
         pub quit: String,
+        pub tools: Vec<String>,
     }
     pub fn set_handler(_f: impl Fn(TrayEvent) + Send + 'static) {}
     pub fn show(_labels: Labels) {}

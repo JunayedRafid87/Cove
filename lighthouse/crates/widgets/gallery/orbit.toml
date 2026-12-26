@@ -1,0 +1,51 @@
+# Processor, memory and the day as three rings around the time.
+name = "Orbit"
+width = 220
+height = 220
+glass = true
+
+[[layer]]
+type = "ring"
+of = "day"
+x = 110
+y = 110
+r = 92
+width = 7
+track = 0.12
+color = "accent"
+
+[[layer]]
+type = "ring"
+of = "memory"
+x = 110
+y = 110
+r = 79
+width = 5
+track = 0.1
+opacity = 0.75
+
+[[layer]]
+type = "ring"
+of = "cpu"
+x = 110
+y = 110
+r = 68
+width = 5
+track = 0.1
+opacity = 0.4
+
+[[layer]]
+type = "text"
+text = "{h}:{mm}"
+x = 110
+y = 102
+size = 34
+weight = 300
+
+[[layer]]
+type = "text"
+text = "{wd} {day} {mon}"
+x = 110
+y = 130
+size = 12.5
+color = "dim"
