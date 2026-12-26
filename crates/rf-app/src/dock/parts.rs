@@ -284,7 +284,7 @@ mod tests {
 
     #[test]
     fn the_hold_survives_the_first_save_because_the_save_writes_the_held_values_with_the_marker() {
-        let text = "dock_enabled = true\n";
+        let text = "dock_enabled = true\ncove_look = true\n";
         // what a save works out: the keys whose value differs between what the file gave (the baseline, before the migration) and what
         // the process holds after it
         let baseline = toml::Table::try_from(Settings::parse_lenient_pub(text).unwrap()).unwrap();

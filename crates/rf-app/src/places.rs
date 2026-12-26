@@ -1226,6 +1226,17 @@ pub fn drive_icon(d: &Drive) -> L {
     }
 }
 
+/// `pins` with the folders of `found` that are not among them added at the end, in their order, and how many those are. A path is the
+/// same whatever the case of its letters, and with or without a separator at its end.
+pub fn pins_with(pins: &[PathBuf], found: Vec<PathBuf>) -> (Vec<PathBuf>, usize) {
+    let key = |p: &std::path::Path| p.to_string_lossy().trim_end_matches(['\\', '/']).to_lowercase();
+    let mut all = pins.to_vec();
+    let mut have: std::collections::HashSet<String> = pins.iter().map(|p| key(p)).collect();
+    all.extend(found.into_iter().filter(|p| have.insert(key(p))));
+    let added = all.len() - pins.len();
+    (all, added)
+}
+
 /// The user's pins after `from` was deleted (`to` None) or moved or renamed to `to`: a pin on `from` or inside it goes, or follows it.
 /// `None` when no pin is touched.
 ///
@@ -1485,6 +1496,15 @@ mod pins_follow_tests {
         );
         assert_eq!(pins_after(&pins, Path::new(r"C:\a\Wor"), None), None, "a name that only starts the same is another folder");
         assert_eq!(pins_after(&pins, Path::new(r"E:\x"), None), None);
+    }
+
+    #[test]
+    fn folders_brought_in_come_after_the_pins_that_are_there_and_none_twice() {
+        let pins = vec![PathBuf::from(r"C:\Work"), PathBuf::from(r"D:\")];
+        let found = [r"c:\work\", r"C:\New", r"d:", r"C:\new"].map(PathBuf::from).to_vec();
+        let (all, added) = super::pins_with(&pins, found);
+        assert_eq!((all, added), (vec![PathBuf::from(r"C:\Work"), PathBuf::from(r"D:\"), PathBuf::from(r"C:\New")], 1));
+        assert_eq!(super::pins_with(&pins, Vec::new()), (pins, 0));
     }
 }
 

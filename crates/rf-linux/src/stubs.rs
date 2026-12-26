@@ -1315,6 +1315,7 @@ pub mod shellfolder {
         pub modified_ms: Option<i64>,
         pub created_ms: Option<i64>,
     }
+    pub fn quick_access_pins() -> anyhow::Result<Vec<PathBuf>> { Ok(Vec::new()) }
     pub fn is_namespace_name(_s: &str) -> bool { false }
     pub fn browsable(_s: &str) -> Option<Place> { None }
     pub fn display_name(_parsing: &str) -> Option<String> { None }

@@ -58,6 +58,9 @@ jobs:
             [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size)
             $bmp.Save("$pwd/pictures/$name.png")
           }
+          # (settings of the old look where a new copy finds them: they must not bring that look back)
+          New-Item -ItemType Directory "$env:APPDATA/rustyfiles" -Force | Out-Null
+          Set-Content "$env:APPDATA/rustyfiles/settings.toml" "theme = `"dark`"`nwindows_file_explorer_theme = false`nexplorer_metrics = false`npreview_open = true`nsidebar_drive_bars = true`nadaptive_offered = true`ndefault_view = `"adaptive`"`nsidebar_width = 420.0"
           Start-Process Cove/Cove.exe
           Start-Sleep 25
           Shot home
@@ -66,6 +69,13 @@ jobs:
             Start-Sleep 8
             Shot $step[0]
           }
+          # (closed and opened again: one new tab)
+          Get-Process rustyfiles -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | ForEach-Object { $_.CloseMainWindow() | Out-Null }
+          Start-Sleep 5
+          Shot closed
+          Start-Process Cove/Cove.exe
+          Start-Sleep 10
+          Shot reopened
           $p = Get-Process rustyfiles -ErrorAction SilentlyContinue
           $p | Format-Table Id, MainWindowTitle, StartTime, WorkingSet64, PrivateMemorySize64 | Out-String -Width 200 | Tee-Object pictures/processes.txt
           Get-ChildItem Cove -Recurse -File | Format-Table Length, FullName | Out-String -Width 200 | Add-Content pictures/processes.txt
@@ -74,6 +84,14 @@ jobs:
           Start-Sleep 2
           Remove-Item Cove/data -Recurse -Force -ErrorAction SilentlyContinue
           if (-not $p) { throw 'Cove did not stay open' }
+      - name: Read File Explorer's Quick access
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          (New-Object -ComObject Shell.Application).Namespace('C:\Sample\Work').Self.InvokeVerb('pintohome')
+          Start-Sleep 3
+          $env:COVE_PINNED = 'C:\Sample\Work'
+          cargo test --release --locked -p rf-win --lib -- --ignored --nocapture quick_access_pins 2>&1 | Tee-Object pictures/quick-access.txt
       - name: Put it on the branch pictures
         if: always()
         shell: pwsh

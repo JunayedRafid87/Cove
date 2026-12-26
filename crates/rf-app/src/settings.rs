@@ -765,18 +765,37 @@ mod tests {
         assert_eq!(s.dialog_windows_off, vec!["firefox.exe".to_string()]);
     }
     #[test]
+    fn an_older_copys_settings_get_coves_look_once() {
+        let old = "theme = \"dark\"\nwindows_file_explorer_theme = false\nexplorer_metrics = false\npreview_open = true\nsidebar_width = 420.0\n\
+            sidebar_drive_bars = true\nquick_search = true\ntoolbar_extra = [\"settings\"]\ndefault_view = \"adaptive\"\nadaptive_offered = true\nshow_hidden = true\n";
+        let mut s = super::Settings::parse_migrated(old).unwrap();
+        assert!(s.windows_file_explorer_theme && s.explorer_metrics && !s.preview_open && !s.sidebar_drive_bars && !s.quick_search);
+        assert!(s.toolbar_extra.is_empty());
+        assert_eq!(s.default_view, super::DefaultView::Details);
+        assert_eq!(s.sidebar_width_for_explorer_look(), rf_settings::DEFAULT_EXPLORER_SIDEBAR_WIDTH);
+        assert!(s.show_hidden && s.theme == super::ThemePref::Dark, "what is no part of the look stays");
+        assert_eq!(s.startup, super::StartupPref::NewTab, "a closed window opens again with one new tab");
+        // changed afterwards: stays changed, but for the look itself, which has no switch
+        s.windows_file_explorer_theme = false;
+        s.preview_open = true;
+        s.startup = super::StartupPref::Continue;
+        let back = super::Settings::parse_migrated(&toml::to_string_pretty(&s).unwrap()).unwrap();
+        assert!(back.windows_file_explorer_theme && back.preview_open);
+        assert_eq!(back.startup, super::StartupPref::Continue);
+    }
+    #[test]
     fn details_moves_to_adaptive_once() {
         // a file from before the move: details becomes adaptive
-        let mut s = super::Settings::parse_lenient("default_view = \"details\"\nadaptive_offered = false\n").unwrap();
+        let mut s = super::Settings::parse_lenient("cove_look = true\ndefault_view = \"details\"\nadaptive_offered = false\n").unwrap();
         s.migrate();
         assert_eq!(s.default_view, super::DefaultView::Adaptive);
         assert!(s.adaptive_offered);
         // chosen afterwards: stays
-        let mut s = super::Settings::parse_lenient("default_view = \"details\"\nadaptive_offered = true\n").unwrap();
+        let mut s = super::Settings::parse_lenient("cove_look = true\ndefault_view = \"details\"\nadaptive_offered = true\n").unwrap();
         s.migrate();
         assert_eq!(s.default_view, super::DefaultView::Details);
         // grid was a real choice
-        let mut s = super::Settings::parse_lenient("default_view = \"grid\"\n").unwrap();
+        let mut s = super::Settings::parse_lenient("cove_look = true\ndefault_view = \"grid\"\n").unwrap();
         s.migrate();
         assert_eq!(s.default_view, super::DefaultView::Grid);
     }
@@ -809,7 +828,7 @@ mod tests {
 
     #[test]
     fn recycle_bin_placement_defaults_migrates_and_roundtrips() {
-        let old: Settings = Settings::parse_migrated("sidebar_hidden = [\"recycle\"]\n").unwrap();
+        let old: Settings = Settings::parse_migrated("cove_look = true\nsidebar_hidden = [\"recycle\"]\n").unwrap();
         assert_eq!(old.sidebar_recycle_place, SidebarRecyclePlace::Bottom);
         assert!(!old.sidebar_bin_in_list);
         assert_eq!(old.recycle_pin_position, None);

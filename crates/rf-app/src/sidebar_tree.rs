@@ -1606,6 +1606,14 @@ impl Workspace {
                 .checked(libraries),
             );
             items.push(Item::Separator);
+            #[cfg(windows)]
+            {
+                let me = cx.entity().downgrade();
+                let label = crate::i18n::tx("Import from File Explorer's Quick access", "Import from File Explorer's Quick access");
+                items.push(Item::action(label, MenuIcon::Lucide(L::Pin), move |w, cx| {
+                    let _ = me.update(cx, |ws, cx| ws.import_quick_access(w, cx));
+                }));
+            }
             if self.hd_installed {
                 let me = cx.entity().downgrade();
                 items.push(Item::action("hyperdownload", MenuIcon::Lucide(L::ArrowDownToLine), move |w, cx| {

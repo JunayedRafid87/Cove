@@ -4784,13 +4784,6 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         )),
         (ag(AppearanceGroup::Window), card(
             p,
-            L::Folder,
-            t!("Windows Dosya Gezgini gibi görünsün"),
-            None,
-            sw("windows-file-explorer-theme", p, s.windows_file_explorer_theme, |s, v| s.windows_file_explorer_theme = v),
-        )),
-        (ag(AppearanceGroup::Window), card(
-            p,
             L::Ruler,
             t!("Dosya Gezgini'nin boyutları ve aralıkları"),
             Some(t!("Windows Dosya Gezgini görünümünde onun ölçüleri: listede ve kenar çubuğunda 12 piksel Segoe UI (açık temada siyah), Ayrıntılar satırları 28, kenar çubuğu satırları 32 piksel")),

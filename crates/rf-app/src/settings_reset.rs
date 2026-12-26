@@ -45,6 +45,8 @@ use crate::settings_nav::Sub;
 /// - `tip_answered_ms`, `tips_done`, `tips_waiting`: the tips already shown or answered.
 /// - `show_whats_new`: no longer has a row (Cove shows no "What's new"); kept so old files load.
 /// - `whats_new_seen`: the version whose "What's new" page was already decided on; resetting it would show the page again.
+/// - `cove_look`: Cove's look was put over an older file once; resetting it would do that again.
+/// - `windows_file_explorer_theme`: always on, Cove has no other look.
 /// - `disk_list_width`: the disk usage page's divider, as it was last dragged.
 /// - `dock_one_switch`: set once a build with the one switch has read the file; the parts it held off are `migrate`'s business.
 /// - `parts_unnamed_in_old_file`: serde-skipped, the migration's working set; never in the file to begin with.
@@ -53,7 +55,7 @@ pub(crate) const KEEP_ALWAYS: &[&str] = &[
 
     "strip_answered_ms", "discord_shown_ms", "discord_answered_ms", "discord_next_ms",
     "review_shown_ms", "review_answered_ms", "review_next_ms",
-    "adaptive_offered", "background_notice_due", "background_offered", "dock_one_switch", "flight_offered", 
+    "adaptive_offered", "cove_look", "windows_file_explorer_theme", "background_notice_due", "background_offered", "dock_one_switch", "flight_offered", 
     "donate_never", "donate_next_ms", "donate_seen", "first_start_ms", "live_wallpaper_notice_due", 
     "live_wallpaper_offered", "parts_unnamed_in_old_file", "quick_setup_clicked", 
     "seasonal_notice", "seasonal_strip_seen", "star_asked", "starts", "tip_answered_ms", 

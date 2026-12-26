@@ -515,7 +515,6 @@ const OLD_NAMES: &[(&str, &[&str])] = &[
     ("Dar kenar çubuğu (yalnızca simgeler)", &["Sidebar icon rail", "Kenar çubuğu simge şeridi"]),
     ("Resmin belirginliği", &["Visibility", "Görünürlük"]),
     // (design 2.3, M24: the names the settings had before their labels said what they do)
-    ("Windows Dosya Gezgini gibi görünsün", &["Windows File Explorer look", "Windows Dosya Gezgini görünümü"]),
     ("Dosya Gezgini'nin boyutları ve aralıkları", &["File Explorer's measures", "Dosya Gezgini'nin ölçüleri"]),
     ("Windows'un simgeleri: kenar çubuğunda ve sekmelerde", &["Windows icons in the sidebar and on tabs", "Kenar çubuğunda ve sekmelerde Windows simgeleri"]),
     ("Windows'un simgeleri: araç çubuğunda", &["Windows icons", "Windows simgeleri"]),

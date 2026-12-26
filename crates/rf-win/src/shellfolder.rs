@@ -253,6 +253,33 @@ fn child_of(item: &IShellItem) -> Option<ShellChild> {
     Some(ShellChild { name, parsing, is_folder, fs_path, size, modified_ms, created_ms })
 }
 
+/// File Explorer's Quick access, which holds the pinned folders and the ones opened often.
+const QUICK_ACCESS: &str = "shell:::{679f85cb-0220-4080-b29b-5540cc05aab6}";
+
+/// The folders pinned to File Explorer's Quick access, in its order. The folders it lists only because they are opened often, the
+/// recent files and pins with no path on disk (a phone, the Recycle Bin) are left out.
+pub fn quick_access_pins() -> anyhow::Result<Vec<PathBuf>> {
+    use windows::Win32::Foundation::PROPERTYKEY;
+    use windows::Win32::UI::Shell::PropertiesSystem::PSGetPropertyKeyFromName;
+    let quick = bind(QUICK_ACCESS)?;
+    let name = crate::wide::wide("System.Home.IsPinned");
+    let mut pinned = PROPERTYKEY::default();
+    unsafe { PSGetPropertyKeyFromName(PCWSTR(name.as_ptr()), &mut pinned)? };
+    let en: IEnumShellItems = unsafe { quick.BindToHandler(None, &BHID_EnumItems)? };
+    let mut pins = Vec::new();
+    loop {
+        let mut one: [Option<IShellItem>; 1] = Default::default();
+        let mut got = 0u32;
+        let _ = unsafe { en.Next(&mut one, Some(&mut got)) };
+        let Some(item) = one.into_iter().next().flatten().filter(|_| got == 1) else { break };
+        let is_pinned = item.cast::<IShellItem2>().is_ok_and(|i| unsafe { i.GetBool(&pinned) }.is_ok_and(|b| b.as_bool()));
+        if is_pinned && attrs(&item, SFGAO_FOLDER).contains(SFGAO_FOLDER) {
+            pins.extend(display(&item, SIGDN_FILESYSPATH).map(PathBuf::from));
+        }
+    }
+    Ok(pins)
+}
+
 fn enumerate(item: &IShellItem, per_batch: usize, cancel: &dyn Fn() -> bool, on_batch: &mut dyn FnMut(Vec<ShellChild>)) -> anyhow::Result<usize> {
     let en: IEnumShellItems = match unsafe { item.BindToHandler(None, &BHID_EnumItems) } {
         Ok(en) => en,
@@ -519,6 +546,16 @@ mod tests {
 
     /// Issue 4503: a phone's photo shown as `IMG_0542` gets its file name back, `IMG_0542.JPG`; a name that is not the file name less
     /// its extension is left as Windows shows it.
+    /// Reads the real Quick access of the machine (the Windows build runs it after pinning a folder there).
+    #[test]
+    #[ignore = "needs a desktop session with File Explorer's Quick access"]
+    fn quick_access_pins_are_read() {
+        let pins = super::quick_access_pins().unwrap();
+        println!("pins: {pins:?}");
+        let expect = std::env::var("COVE_PINNED").unwrap();
+        assert!(pins.iter().any(|p| p.to_string_lossy().eq_ignore_ascii_case(&expect)), "{expect} is not among {pins:?}");
+    }
+
     #[test]
     fn a_hidden_extension_comes_back_from_the_file_name() {
         assert_eq!(name_with_extension("IMG_0542", "IMG_0542.JPG").as_deref(), Some("IMG_0542.JPG"));

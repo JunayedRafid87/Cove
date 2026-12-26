@@ -282,8 +282,7 @@ pub(crate) const PLACEMENT: &[Place] = {
     p("sidebar_medium", Some(AppearanceText), Top),
     p("sidebar_extra_compact", Some(AppearanceText), Top),
     // 1.2 appearance/window
-    p("windows_file_explorer_theme", Some(AppearanceWindow), Top),
-    p("explorer_metrics", Some(AppearanceWindow), Child),
+    p("explorer_metrics", Some(AppearanceWindow), Top),
     p("compact_menus", Some(AppearanceWindow), Child),
     p("commandbar_over_list", Some(AppearanceWindow), Child),
     p("animations", Some(AppearanceWindow), Top),
@@ -816,6 +815,9 @@ pub(crate) const PLACEMENT: &[Place] = {
     p("star_asked", None, Bookkeeping),
     p("starts", None, Bookkeeping),
     p("adaptive_offered", None, Bookkeeping),
+    p("cove_look", None, Bookkeeping),
+    // (always on: Cove has the one look)
+    p("windows_file_explorer_theme", None, Bookkeeping),
     p("background_offered", None, Bookkeeping),
     p("background_notice_due", None, Bookkeeping),
     p("flight_offered", None, Bookkeeping),
@@ -1227,7 +1229,6 @@ pub(crate) const LABELS: &[(&str, &str, Shown)] = &[
     ("show_scrollbar", "Kaydırma çubuğunu göster", Shown::Switch),
     ("show_statusbar", "Durum çubuğunu göster", Shown::Switch),
     ("statusbar_media_duration", "Durum çubuğunda toplam medya süresi", Shown::Switch),
-    ("windows_file_explorer_theme", "Windows Dosya Gezgini gibi görünsün", Shown::Switch),
     ("bookmarks_bar", "Yer imleri çubuğu", Shown::Switch),
     ("bookmarks_live_drag", "Sürüklenen yer imine yer açılsın", Shown::Switch),
     ("command_bar_height", "Araç çubuğunun yüksekliği", Shown::Name),

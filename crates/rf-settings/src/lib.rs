@@ -1507,6 +1507,8 @@ pub struct Settings {
     pub tip_answered_ms: i64,
     /// The one-time move from "details" to "adaptive" (0.3.3) has been made.
     pub adaptive_offered: bool,
+    /// Cove's own look was put over the settings of the program it began as, once (`take_cove_look`).
+    pub cove_look: bool,
     /// The one-time turn of "run in the background" to on for a file from before 1.2.0 (`migrate`) has been looked at.
     pub background_offered: bool,
     /// The one-time turn of `dock_minimize_flight` to on for an install from before it was the default (`migrate`) has been looked at.
@@ -2910,6 +2912,7 @@ impl Default for Settings {
             tip_answered_ms: 0,
             // (a new install has nothing to move: its Details is meant)
             adaptive_offered: true,
+            cove_look: false,
             background_offered: false,
             flight_offered: false,
             background_notice_due: false,
@@ -2925,7 +2928,7 @@ impl Default for Settings {
             window: None,
             window_display: None,
             date_format: DatePref::Application,
-            startup: StartupPref::Continue,
+            startup: StartupPref::NewTab,
             startup_pages: Vec::new(),
             focus_new_tab: false,
             reuse_existing_tab: false,
@@ -3865,8 +3868,40 @@ impl Settings {
         if materials_available() || main_window_only(chosen) { chosen } else { BackdropPref::Solid }
     }
 
+    /// The window's layout as Cove ships it, over whatever the file says.
+    ///
+    /// WHY (Junayed, 2026-12-26: "it looks exactly like the old rusty files"): a new portable copy takes over the settings of a copy
+    /// unzipped beside it, or of an installed rustyfiles (`rf_win::portable`), and an older Cove's file names every switch of the old
+    /// look. What is no part of the look stays: light or dark, pins, tabs, keys, how files are handled.
+    fn take_cove_look(&mut self) {
+        let new = Settings::default();
+        macro_rules! take {
+            ($($field:ident),* $(,)?) => { $(self.$field = new.$field;)* };
+        }
+        take!(
+            windows_file_explorer_theme, explorer_metrics, compact_window, commandbar_over_list, command_bar_height, theme_folder,
+            icon_theme, icon_theme_pack, windows_placeholder_icons, windows_preview_icons,
+            toolbar_hidden, toolbar_order, toolbar_right_order, toolbar_look, toolbar_extra, toolbar_icon_size, toolbar_windows_icons,
+            toolbar_accent_icons, menu_windows_icons, sidebar_windows_icons, show_toolbar, show_statusbar, bookmarks_bar,
+            sidebar_open, sidebar_rail, sidebar_hidden, sidebar_folded, sidebar_drive_bars, sidebar_compact, sidebar_medium,
+            sidebar_extra_compact, sidebar_text_percent, sidebar_icon_px, home_hidden, home_drives_list,
+            vertical_tabs, tab_terminal_button, tab_shows_path, tabs_fit_names, inactive_tab_style,
+            default_view, default_row_size, alternating_rows, item_hover_details, preview_open, quick_search,
+            star_asked, donate_never, tips_off, quick_setup_closed, show_whats_new, auto_update,
+        );
+        self.explorer_sidebar_width = Some(DEFAULT_EXPLORER_SIDEBAR_WIDTH);
+    }
+
     /// Brings settings written by older versions up to date.
     pub fn migrate(&mut self) {
+        if !self.cove_look {
+            self.take_cove_look();
+            self.cove_look = true;
+            // (Junayed, 2026-12-26: a closed window opens again as "brand new tab and only that tab")
+            self.startup = StartupPref::NewTab;
+        }
+        // Cove has the one look: the switch is gone, so no file may turn it off
+        self.windows_file_explorer_theme = true;
         // older files: "restore_session = false" means "start with a new tab"
         if !self.restore_session && self.startup == StartupPref::Continue {
             self.startup = StartupPref::NewTab;

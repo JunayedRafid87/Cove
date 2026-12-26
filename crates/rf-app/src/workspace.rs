@@ -7547,6 +7547,40 @@ impl Workspace {
             .unwrap_or_else(|| self.places.read(cx).pinned.iter().map(|f| f.path.clone()).collect())
     }
 
+    /// Adds the folders pinned to File Explorer's Quick access to the pins here, and says how many were new.
+    pub(crate) fn import_quick_access(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::i18n::tx;
+        cx.spawn_in(window, async move |this, cx| {
+            let read = cx
+                .background_executor()
+                .spawn(async move {
+                    // (the outer `None` is a shell that never answered)
+                    rf_win::sta::call(std::time::Duration::from_secs(20), || rf_win::shellfolder::quick_access_pins().map_err(|e| e.to_string()))
+                        .unwrap_or_else(|| Err(tx("Windows did not answer", "Windows did not answer").to_string()))
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let message = match read {
+                    Err(e) => format!("{}\n{e}", tx("Quick access could not be read.", "Quick access could not be read.")),
+                    Ok(found) => {
+                        let (list, added) = crate::places::pins_with(&this.current_pins(cx), found);
+                        if added > 0 {
+                            crate::settings::update(cx, |s| s.pinned = Some(list));
+                            this.places.update(cx, |p, cx| p.refresh(cx));
+                        }
+                        match added {
+                            0 => tx("There is nothing new to add.", "There is nothing new to add.").to_string(),
+                            1 => tx("Added 1 folder.", "Added 1 folder.").to_string(),
+                            n => tx("Added {n} folders.", "Added {n} folders.").replace("{n}", &n.to_string()),
+                        }
+                    }
+                };
+                crate::prompt::notice(tx("Quick access", "Quick access"), message, window, cx);
+            });
+        })
+        .detach();
+    }
+
     /// Reorders pinned entries (drag & drop in the sidebar); persisted as the user's pin list.
     /// By path, not index: the drawn list may still show the order from before a previous drag.
     fn move_sidebar_pin(&mut self, from: Option<&Path>, to: Option<&Path>, cx: &mut Context<Self>) {
@@ -15205,6 +15239,7 @@ mod launch_tests {
         let mut prefs = Settings::default();
         prefs.run_in_background = true;
         prefs.session_tabs.push(r"C:\Saved".into());
+        prefs.startup = StartupPref::Continue;
         assert_eq!(launch_window_start(WIN_E_ARG, false, target.clone(), &prefs), WindowStart::RestoreAndAdd(target.clone()));
         assert_eq!(launch_window_start(WIN_E_ARG, true, target.clone(), &prefs), WindowStart::At(target.clone()));
         // This PC clicked by its own name (issue 3333): the same place Win+E asks for, so the saved tabs come
