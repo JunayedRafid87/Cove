@@ -103,13 +103,13 @@ fn allowed_within(taskbar: &TaskbarManager, time: Duration) -> anyhow::Result<bo
     }
 }
 
-/// The portable copy's shortcut in the folder `programs`: `rustyfiles.lnk`, unless one of that name starts another copy (the installed
+/// The portable copy's shortcut in the folder `programs`: `Cove.lnk`, unless one of that name starts another copy (the installed
 /// one's must stay as it is) or cannot be read. One whose program is gone is taken over. `target`: as [`started_by`]; `is_there`:
 /// whether a program is.
 fn link_in(programs: &Path, launcher: &Path, target: &dyn Fn(&Path) -> Option<PathBuf>, is_there: &dyn Fn(&Path) -> bool) -> PathBuf {
-    let link = programs.join("rustyfiles.lnk");
+    let link = programs.join("Cove.lnk");
     match target(&link) {
-        Some(other) if !same_path(&other, launcher) && (other.as_os_str().is_empty() || is_there(&other)) => programs.join("rustyfiles (portable).lnk"),
+        Some(other) if !same_path(&other, launcher) && (other.as_os_str().is_empty() || is_there(&other)) => programs.join("Cove (portable).lnk"),
         _ => link,
     }
 }
@@ -155,10 +155,10 @@ mod tests {
         let launcher = Path::new(r"D:\Tools\rustyfiles\rustyfiles.exe");
         let gone = Path::new(r"D:\Old\rustyfiles\rustyfiles.exe");
         let named = |there: Option<&'static str>| link_in(programs, launcher, &move |_| there.map(PathBuf::from), &|program| program != gone);
-        assert_eq!(named(None), programs.join("rustyfiles.lnk"), "nothing there yet");
-        assert_eq!(named(Some(r"d:\tools\RustyFiles\rustyfiles.exe")), programs.join("rustyfiles.lnk"), "its own from before");
-        assert_eq!(named(Some(r"C:\Users\a\AppData\Local\rustyfiles\current\rustyfiles.exe")), programs.join("rustyfiles (portable).lnk"));
-        assert_eq!(named(gone.to_str()), programs.join("rustyfiles.lnk"), "its own from before the folder moved");
-        assert_eq!(named(Some("")), programs.join("rustyfiles (portable).lnk"), "one that cannot be read is not ours to replace");
+        assert_eq!(named(None), programs.join("Cove.lnk"), "nothing there yet");
+        assert_eq!(named(Some(r"d:\tools\RustyFiles\rustyfiles.exe")), programs.join("Cove.lnk"), "its own from before");
+        assert_eq!(named(Some(r"C:\Users\a\AppData\Local\rustyfiles\current\rustyfiles.exe")), programs.join("Cove (portable).lnk"));
+        assert_eq!(named(gone.to_str()), programs.join("Cove.lnk"), "its own from before the folder moved");
+        assert_eq!(named(Some("")), programs.join("Cove (portable).lnk"), "one that cannot be read is not ours to replace");
     }
 }

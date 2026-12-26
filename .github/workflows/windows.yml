@@ -49,6 +49,7 @@ jobs:
           New-Item -ItemType File Cove/.portable | Out-Null
           $a = 'target/release'
           Copy-Item "$a/rustyfiles-launcher.exe" Cove/Cove.exe
+          Copy-Item crates/rf-app/assets/rustyfiles.ico Cove/current/Cove.ico
           Copy-Item target/tools/x86_64-pc-windows-msvc/release/lighthouse.exe Cove/current
           Copy-Item lighthouse/LICENSE Cove/current/LIGHTHOUSE-LICENSE.txt
           Copy-Item lighthouse/NOTICE Cove/current/LIGHTHOUSE-NOTICE.txt

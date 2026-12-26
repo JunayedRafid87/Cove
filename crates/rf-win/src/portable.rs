@@ -114,12 +114,12 @@ pub fn data_dir() -> Option<PathBuf> {
     .clone()
 }
 
-/// The portable copy's own launcher, `<root>\rustyfiles.exe`: Velopack's stub beside `current\`, which an update leaves where it is.
+/// The portable copy's own launcher, `<root>\Cove.exe`: rf-launcher's program beside `current\`, which a new version leaves where it is.
 /// `None` for an installed copy, or a portable folder without one.
 pub fn launcher() -> Option<PathBuf> {
     data_dir()?;
     let exe = std::env::current_exe().ok()?;
-    let stub = exe.parent()?.parent()?.join(exe.file_name()?);
+    let stub = exe.parent()?.parent()?.join("Cove.exe");
     stub.is_file().then_some(stub)
 }
 
@@ -140,7 +140,10 @@ pub fn mark_window(hwnd: isize, app_id: &str) {
     use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
     use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
     let command = format!("\"{}\"", stub.display());
-    let icon = format!("{},0", exe.display());
+    // (an icon file of this version's own: Windows keeps the picture it once took from a program by the program's path, so a new version
+    // unzipped over an old one was pinned with the old icon)
+    let icon = Some(exe.with_file_name("Cove.ico")).filter(|f| f.is_file()).unwrap_or(exe);
+    let icon = format!("{},0", icon.display());
     let set = || -> windows::core::Result<()> {
         let store: IPropertyStore = unsafe { SHGetPropertyStoreForWindow(HWND(hwnd as *mut _))? };
         unsafe {
@@ -151,8 +154,9 @@ pub fn mark_window(hwnd: isize, app_id: &str) {
             store.Commit()
         }
     };
-    if let Err(e) = set() {
-        log::warn!("portable: the window's relaunch command could not be set: {e}");
+    match set() {
+        Ok(()) => log::info!("portable: the taskbar pins {command} with the icon {icon}"),
+        Err(e) => log::warn!("portable: the window's relaunch command could not be set: {e}"),
     }
 }
 
