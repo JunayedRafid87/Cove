@@ -1,0 +1,35 @@
+# The protocol of Android's Quick Share over Wi-Fi. inbound.rs, outbound.rs and parts of wire.rs come from rquickshare (GPL-3.0);
+# the files in proto come from Google (Apache-2.0 or BSD, see each) by way of it.
+[package]
+name = "lh-qshare"
+description = "Send files to Android phones and take theirs, with their own Quick Share"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-only"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+bytes = "1"
+hex = "0.4"
+hkdf = "0.12"
+hmac = "0.12"
+libaes = "0.7"
+log = "0.4"
+mdns-sd = "0.13"
+mime_guess = "2"
+p256 = { version = "0.13", features = ["ecdh"] }
+prost = "0.13"
+rand = "0.9"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "io-util", "macros"] }
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true
+
+[build-dependencies]
+prost-build = "0.13"
+protox = "0.8"
+
+[dev-dependencies]
+tempfile = "3"

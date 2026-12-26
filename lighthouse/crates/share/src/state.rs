@@ -3,6 +3,7 @@ use crate::gate::{self, Gate};
 use crate::os;
 use crate::popup::Popup;
 use crate::words::{names, plain, problem, Rate};
+use lh_qshare::{Outcome, Quick};
 use lh_kit::{store, Bitmap, Cx, Kind, Place, Spec, Waker, WinId};
 use rf_nearby::{Config, Nearby, NearbyListener, NetStatus, Offer, Peer, SpeedResult, TransferResult, Visibility};
 use serde::{Deserialize, Serialize};
@@ -20,7 +21,7 @@ const QUESTION: Duration = Duration::from_secs(182);
 const KEPT: usize = 30;
 pub const POPUP: (f32, f32) = (384.0, 180.0);
 
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Listen for devices nearby. Nothing happens on the network without it.
@@ -31,9 +32,16 @@ pub struct Settings {
     pub folder: String,
     /// Take files of paired devices without asking.
     pub trust: bool,
+    /// Android phones may see this PC in their Quick Share, for as long as sharing is on.
+    pub quick: bool,
     /// The small target on the desktop, and where it was put.
     pub target: bool,
     pub target_at: Option<(i32, i32)>,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { on: false, name: String::new(), folder: String::new(), trust: false, quick: true, target: false, target_at: None }
+    }
 }
 impl Settings {
     pub fn shown_name(&self) -> String {
@@ -57,6 +65,40 @@ pub enum Near {
     Visibility(Visibility),
     Status(NetStatus),
 }
+/// News of Android's Quick Share.
+pub enum QuickNews {
+    Started(Result<Arc<Quick>, String>),
+    Peers(Vec<lh_qshare::Peer>),
+    Offer(lh_qshare::Offer),
+    Asked(u64, String),
+    Progress(u64, u64, u64),
+    Finished(u64, Outcome),
+    /// The files that go to a device, without the folders they were in.
+    Listed(String, Vec<String>, Vec<String>),
+}
+struct QuickEar(Tell, u64);
+impl QuickEar {
+    fn say(&self, n: QuickNews) {
+        self.0.say(Ev::Quick(self.1, n));
+    }
+}
+impl lh_qshare::Listener for QuickEar {
+    fn peers(&self, p: Vec<lh_qshare::Peer>) {
+        self.say(QuickNews::Peers(p));
+    }
+    fn offer(&self, o: lh_qshare::Offer) {
+        self.say(QuickNews::Offer(o));
+    }
+    fn asked(&self, t: u64, code: String) {
+        self.say(QuickNews::Asked(t, code));
+    }
+    fn progress(&self, t: u64, done: u64, total: u64) {
+        self.say(QuickNews::Progress(t, done, total));
+    }
+    fn finished(&self, t: u64, o: Outcome) {
+        self.say(QuickNews::Finished(t, o));
+    }
+}
 pub enum PhoneNews {
     Started(Result<(lh_phone::Server, Vec<(Ipv4Addr, String)>), String>),
     Said(lh_phone::Event),
@@ -70,6 +112,7 @@ pub enum For {
 /// News from threads. The number says which start of the service it is from.
 pub enum Ev {
     Near(u64, Near),
+    Quick(u64, QuickNews),
     Phone(u64, PhoneNews),
     Picked(For, Vec<String>),
     Up(Vec<(String, PathBuf, u64)>),
@@ -126,6 +169,8 @@ pub enum Link {
     /// A transfer of rf-nearby.
     Near(u64),
     Phone(u64),
+    /// A transfer of Quick Share.
+    Quick(u64),
 }
 #[derive(Clone, PartialEq, Debug)]
 pub enum Stage {
@@ -149,6 +194,8 @@ pub struct Move {
     pub done: u64,
     pub incoming: bool,
     pub paired: bool,
+    /// Four digits that a phone shows too.
+    pub code: Option<String>,
     pub stage: Stage,
     pub paths: Vec<PathBuf>,
     pub rate: Rate,
@@ -196,6 +243,12 @@ pub struct State {
     pub net: Net,
     pub nearby: Option<Arc<Nearby>>,
     near_no: u64,
+    pub quick: Option<Arc<Quick>>,
+    quick_no: u64,
+    /// Devices with Quick Share.
+    phones: Vec<Peer>,
+    /// Until when phones are called.
+    pub calling: Option<Instant>,
     /// When this PC stops being visible to everyone.
     pub until: Option<Instant>,
     pub peers: Vec<Peer>,
@@ -235,6 +288,10 @@ impl Default for State {
             net: Net::Off,
             nearby: None,
             near_no: 0,
+            quick: None,
+            quick_no: 0,
+            phones: vec![],
+            calling: None,
             until: None,
             peers: vec![],
             trusted: vec![],
@@ -310,6 +367,7 @@ impl State {
     /// Listen and look for others. `seen`: let everyone see this PC for a while.
     pub fn turn_on(&mut self, seen: bool) {
         let Some(tell) = self.tell.clone() else { return };
+        self.quick_on();
         self.near_no += 1;
         self.net = Net::Starting;
         self.until = seen.then(|| Instant::now() + EVERYONE);
@@ -335,6 +393,7 @@ impl State {
     }
     /// Close every port and stop its threads.
     pub fn turn_off(&mut self, cx: &Cx, wait: bool) {
+        self.quick_off(cx, wait);
         self.near_no += 1;
         self.net = Net::Off;
         self.until = None;
@@ -365,7 +424,128 @@ impl State {
             n.set_visibility(if on { Visibility::Everyone } else { Visibility::Trusted });
         }
     }
+    /// Everything that files can be sent to: devices of ours first, then those with Quick Share that are not both.
+    pub fn devices(&self) -> Vec<Peer> {
+        let both = |p: &&Peer| p.os == "android" || !self.peers.iter().any(|q| q.name == p.name);
+        self.peers.iter().chain(self.phones.iter().filter(both)).cloned().collect()
+    }
+
+    // ---- Android's Quick Share --------------------------------------------------------------
+
+    pub fn quick_on(&mut self) {
+        let Some(tell) = self.tell.clone().filter(|_| self.set.quick) else { return };
+        self.quick_no += 1;
+        let (no, name) = (self.quick_no, self.set.shown_name());
+        lh_os::util::thread("share-quick", move || {
+            let r = Quick::start(&name, true, Arc::new(QuickEar(tell.clone(), no))).map(Arc::new).map_err(|e| e.to_string());
+            tell.say(Ev::Quick(no, QuickNews::Started(r)));
+        });
+    }
+    pub fn quick_off(&mut self, cx: &Cx, wait: bool) {
+        self.quick_no += 1;
+        self.phones.clear();
+        self.calling = None;
+        self.drop_moves(cx, |l| matches!(l, Link::Quick(_)));
+        if let Some(q) = self.quick.take() {
+            if wait {
+                q.stop();
+            } else {
+                lh_os::util::thread("share-stop", move || q.stop());
+            }
+        }
+    }
+    /// Call phones nearby for a minute, so that they show up.
+    pub fn call_phones(&mut self) {
+        if let Some(q) = &self.quick {
+            q.seek(true);
+            self.calling = Some(Instant::now() + Duration::from_secs(60));
+        }
+    }
+    pub fn calm_phones(&mut self) {
+        if self.calling.is_some_and(|t| t <= Instant::now()) {
+            self.calling = None;
+            if let Some(q) = &self.quick {
+                q.seek(false);
+            }
+        }
+    }
+    fn quick_news(&mut self, me: &Shared, cx: &Cx, n: QuickNews) {
+        match n {
+            QuickNews::Started(Ok(q)) => {
+                self.quick = Some(q);
+                if !self.pending.is_empty() {
+                    self.call_phones();
+                }
+            }
+            QuickNews::Started(Err(e)) => self.say(format!("Quick Share could not start. {e}"), true),
+            QuickNews::Peers(v) => {
+                self.phones = v.into_iter().map(|p| Peer { id: format!("quick:{}", p.id), name: p.name, os: if p.phone { "android" } else { "quick" }.into(), ..Default::default() }).collect();
+            }
+            QuickNews::Offer(o) => {
+                let what = if o.text { "A text or link".into() } else { names(&o.names) };
+                let mut m = self.fresh(Link::Quick(o.transfer), &o.from, what, o.names.len().max(1) as u64, o.total);
+                m.incoming = true;
+                m.code = Some(o.code);
+                m.stage = Stage::Asking(o.transfer);
+                self.ask(me, cx, m);
+            }
+            QuickNews::Asked(t, code) => {
+                if let Some(m) = self.by_link(Link::Quick(t)) {
+                    m.code = Some(code);
+                }
+            }
+            QuickNews::Progress(t, done, total) => {
+                if let Some(m) = self.by_link(Link::Quick(t)) {
+                    if m.stage == Stage::Waiting {
+                        m.stage = Stage::Going;
+                    }
+                    (m.done, m.total) = (done, total);
+                    m.rate.at(Instant::now(), done);
+                }
+            }
+            QuickNews::Finished(t, o) => {
+                // It was taken back before there was an answer.
+                if let Some(id) = self.by_link(Link::Quick(t)).filter(|m| matches!(m.stage, Stage::Asking(_))).map(|m| m.id) {
+                    return self.withdraw(cx, id);
+                }
+                if let Some(text) = &o.text {
+                    lh_kit::app::copy_text(text);
+                    self.say("The text is copied. Paste it where you want it.", false);
+                    if let Some(m) = self.by_link(Link::Quick(t)) {
+                        m.what = "Copied, ready to paste".into();
+                    }
+                }
+                self.finished(cx, Link::Quick(t), o.ok, o.cancelled, o.error.as_deref(), o.paths);
+            }
+            QuickNews::Listed(peer, files, shown) => {
+                if files.is_empty() {
+                    return self.say("There is nothing in it that could be sent.", true);
+                }
+                let who = self.phones.iter().find(|p| p.id == peer).map(|p| p.name.clone()).unwrap_or_default();
+                let n = files.len() as u64;
+                match self.quick.as_ref().and_then(|q| q.send(peer.trim_start_matches("quick:"), files)) {
+                    Some(t) => {
+                        let mut m = self.fresh(Link::Quick(t), &who, names(&shown), n, 0);
+                        m.stage = Stage::Waiting;
+                        self.push(m);
+                    }
+                    None => self.say("That device is gone.", true),
+                }
+            }
+        }
+    }
+
     pub fn send(&mut self, peer: &str, files: Vec<String>) {
+        if peer.starts_with("quick:") {
+            let Some(tell) = self.tell.clone().filter(|_| !files.is_empty()) else { return };
+            let (no, peer) = (self.quick_no, peer.to_string());
+            lh_os::util::thread("share-list", move || {
+                let v: Vec<PathBuf> = files.iter().map(Into::into).collect();
+                let all = lh_phone::expand(&v).into_iter().map(|f| f.1.to_string_lossy().into_owned()).collect();
+                tell.say(Ev::Quick(no, QuickNews::Listed(peer, all, files.iter().map(|f| last(f)).collect())));
+            });
+            return;
+        }
         let Some(n) = self.nearby.clone().filter(|_| !files.is_empty()) else { return };
         let who = self.peers.iter().find(|p| p.id == peer).cloned().unwrap_or_default();
         match n.send(peer.into(), files.clone()) {
@@ -459,7 +639,7 @@ impl State {
 
     pub fn fresh(&mut self, link: Link, who: &str, what: String, files: u64, total: u64) -> Move {
         self.next += 1;
-        Move { id: self.next, link, who: plain(who), what, files, total, done: 0, incoming: false, paired: false, stage: Stage::Going, paths: vec![], rate: Rate::default(), since: Instant::now(), win: None }
+        Move { id: self.next, link, who: plain(who), what, files, total, done: 0, incoming: false, paired: false, code: None, stage: Stage::Going, paths: vec![], rate: Rate::default(), since: Instant::now(), win: None }
     }
     pub fn push(&mut self, m: Move) {
         self.moves.insert(0, m);
@@ -509,6 +689,15 @@ impl State {
                     s.answer(no, yes.then_some(to));
                 }
             }
+            Link::Quick(_) => {
+                if let Some(q) = &self.quick {
+                    if yes {
+                        q.accept(no, to);
+                    } else {
+                        q.reject(no);
+                    }
+                }
+            }
         }
         if !yes {
             // Nothing happened, so nothing needs to be remembered.
@@ -527,6 +716,11 @@ impl State {
                 m.stage = Stage::Cancelled;
                 if let Some(s) = self.server() {
                     s.cancel(t);
+                }
+            }
+            Link::Quick(t) => {
+                if let Some(q) = &self.quick {
+                    q.cancel(t);
                 }
             }
         }
@@ -593,6 +787,9 @@ impl State {
             // From before it was turned off.
             Ev::Near(_, Near::Started(Ok(n))) => lh_os::util::thread("share-stop", move || n.stop()),
             Ev::Near(..) => {}
+            Ev::Quick(no, n) if no == self.quick_no => self.quick_news(me, cx, n),
+            Ev::Quick(_, QuickNews::Started(Ok(q))) => lh_os::util::thread("share-stop", move || q.stop()),
+            Ev::Quick(..) => {}
             Ev::Phone(no, n) if no == self.phone_no => self.phone_news(me, cx, n),
             Ev::Phone(..) => {}
             Ev::Gate { now, asked } => self.gate_news(now, asked),
@@ -611,7 +808,10 @@ impl State {
             }
             Ev::Picked(_, v) if v.is_empty() => {}
             Ev::Picked(f, v) => match f {
-                For::Later => self.pending = v,
+                For::Later => {
+                    self.pending = v;
+                    self.call_phones();
+                }
                 For::Device(p) => self.send(&p, v),
                 For::Phone => self.put_up(v),
                 For::Folder => {

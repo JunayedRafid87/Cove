@@ -60,10 +60,11 @@ impl Popup {
     fn files(&mut self, ui: &mut Ui, mut a: Rect, id: u64) {
         let mut s = self.s.borrow_mut();
         let Some(m) = s.get(id) else { return close(ui) };
-        let glyph = if matches!(m.link, crate::state::Link::Phone(_)) { icons::PHONE } else { icons::PC };
+        let glyph = if matches!(m.link, crate::state::Link::Phone(_) | crate::state::Link::Quick(_)) { icons::PHONE } else { icons::PC };
         let (who, what, stage) = (m.who.clone(), m.what.clone(), m.stage.clone());
         let (n, done, total, bps, since, to) = (m.files, m.done, m.total, m.rate.bps, m.since, m.paths.first().cloned());
         let paired = m.paired;
+        let pin = m.code.clone().map(|c| format!(", code {c}")).unwrap_or_default();
         drop(s);
         let size = format!("{}, {}", files(n), bytes(total));
         let top = a.cut_top(40.0);
@@ -74,7 +75,7 @@ impl Popup {
             Stage::Asking(_) => {
                 Popup::head(ui, top, glyph, &who, if paired { "Paired. Wants to send you" } else { "Wants to send you" });
                 ui.label(line, &what);
-                ui.dim(small, &size);
+                ui.dim(small, &if total > 0 { format!("{size}{pin}") } else { pin.trim_start_matches(", c").replacen("ode", "Code", 1) });
                 if let Some(yes) = self.buttons(ui, foot, "Decline", "Accept") {
                     self.s.borrow_mut().answer(id, yes);
                     if !yes {

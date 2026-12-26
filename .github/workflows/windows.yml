@@ -35,12 +35,16 @@ jobs:
         run: cargo build --release --locked -p rf-app -p rf-dialog -p rf-shellguard -p rf-elevate -p rf-launcher
       - name: Build the tools
         working-directory: lighthouse
+        shell: bash
         env:
           CARGO_BUILD_TARGET: x86_64-pc-windows-msvc
           CARGO_TARGET_DIR: ${{ github.workspace }}/target/tools
           # (no separate Visual C++ runtime needed)
           RUSTFLAGS: -C target-feature=+crt-static
-        run: cargo build --release --locked
+        run: |
+          cargo build --release --locked
+          cargo test --release --locked -p lh-qshare
+          cargo build --release --locked -p lh-qshare --example peer
       - name: Collect files
         # (the original's portable layout: settings go to data\ beside current\, because of the .portable file)
         shell: pwsh
@@ -75,9 +79,12 @@ jobs:
           Set-Content "$env:APPDATA/rustyfiles/settings.toml" "theme = `"dark`"`nwindows_file_explorer_theme = false`nexplorer_metrics = false`npreview_open = true`nsidebar_drive_bars = true`nadaptive_offered = true`ndefault_view = `"adaptive`"`nsidebar_width = 420.0"
           # (the tools on their own, as before Cove had them: Cove's copy takes their place)
           function Tools($when) { "${when}: " + ((Get-CimInstance Win32_Process -Filter "Name='lighthouse.exe'" | ForEach-Object CommandLine) -join ' | ') | Add-Content pictures/tools.txt }
+          New-Item -ItemType Directory -Force "$env:LOCALAPPDATA/Lighthouse" | Out-Null
+          Set-Content "$env:LOCALAPPDATA/Lighthouse/share.toml" 'on = true'
           Start-Process Cove/current/lighthouse.exe -ArgumentList '--tray'
           Start-Sleep 5
           Tools 'alone'
+          $env:RUST_LOG = 'warn,rf_win::portable=info,rustyfiles::start=info'
           Start-Process Cove/Cove.exe
           Start-Sleep 25
           Tools 'with Cove'
@@ -94,6 +101,8 @@ jobs:
           Start-Process Cove/Cove.exe
           Start-Sleep 10
           Shot reopened
+          # (Quick Share: is Cove's found in the network, by another program?)
+          Start-Process target/tools/x86_64-pc-windows-msvc/release/examples/peer.exe -ArgumentList 'look' -RedirectStandardOutput pictures/quick.txt -RedirectStandardError pictures/quick-err.txt -NoNewWindow
           foreach ($page in 'open', 'net', 'share', 'walls') {
             Start-Process Cove/current/lighthouse.exe -ArgumentList '--in-cove', $page
             Start-Sleep 4

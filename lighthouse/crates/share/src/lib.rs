@@ -72,6 +72,7 @@ impl Module for Share {
             if !v.is_empty() {
                 let mut s = self.s.borrow_mut();
                 s.pending = v;
+                s.call_phones();
                 s.options = false;
             }
         }
@@ -98,7 +99,7 @@ impl Module for Share {
         s.set.folder = r"C:\Users\Sam\Downloads\Lighthouse".into();
         s.net = Net::On;
         s.until = Some(Instant::now() + Duration::from_secs(9 * 60 - 20));
-        s.peers = vec![peer("a", "Anna's laptop", "windows", true), peer("b", "Living room", "linux", true), peer("c", "Jonas MacBook", "macos", false)];
+        s.peers = vec![peer("a", "Anna's laptop", "windows", true), peer("b", "Living room", "linux", true), peer("quick:p", "Pixel 9", "android", false), peer("c", "Jonas MacBook", "macos", false)];
         s.trusted = s.peers[..2].to_vec();
         s.phone_on = true;
         let url = "http://192.168.1.24:51822/q8XbT0vJw3kLm_Zr5yNcEa7d".to_string();

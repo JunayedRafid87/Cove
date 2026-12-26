@@ -3,3 +3,7 @@ Smooth (https://github.com/fursonek/smooth), both GPL-3.0. crates/shapes, crates
 from there under MIT or Apache-2.0; crates/core and crates/os are subsets, changed for Lighthouse, under GPL-3.0.
 crates/rf-nearby is part of Rusty Files (https://github.com/gelenmedya/rustyfiles), copyright (c) 2026 Özer Güzel, under the
 MIT licence (crates/rf-nearby/LICENSE).
+crates/qshare speaks Android's Quick Share. Its inbound.rs and outbound.rs, and parts of wire.rs, are changed copies from rquickshare
+(https://github.com/Martichou/rquickshare) by Martichou and contributors, GPL-3.0 (crates/qshare/LICENSE), which credits NearDrop and
+QNearbyShare. The message formats in crates/qshare/proto are Google's, under the licences they name.
+Quick Share and Android are trademarks of Google LLC; Google has no part in this program.

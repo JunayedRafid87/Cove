@@ -44,6 +44,7 @@ enum Do {
     Renew,
     SendTo(bool),
     Target(bool),
+    Quick(bool),
     Forget(String),
 }
 
@@ -56,6 +57,7 @@ pub fn draw(sh: &Shared, ui: &mut Ui) {
             s.watch_gate();
             ui.again(Duration::from_secs(if s.gate == Gate::Open { 30 } else { 4 }) + Duration::from_millis(50));
         }
+        s.calm_phones();
         if s.options {
             options(s, ui, &mut todo);
         } else {
@@ -134,6 +136,7 @@ fn act(sh: &Shared, ui: &mut Ui, d: Do) {
                     if let Some(n) = &s.nearby {
                         n.refresh();
                     }
+                    s.call_phones();
                 }
                 Do::Options(on) => {
                     s.options = on;
@@ -153,7 +156,12 @@ fn act(sh: &Shared, ui: &mut Ui, d: Do) {
                     s.put_up(v);
                 }
                 Do::Down(p) => s.take_down(p.as_ref()),
-                Do::Pending(v) => s.pending = v,
+                Do::Pending(v) => {
+                    if !v.is_empty() {
+                        s.call_phones();
+                    }
+                    s.pending = v;
+                }
                 Do::Pair(id) => s.start_pairing(&id),
                 Do::Phone(true) => s.phone_on(None),
                 Do::Allow => s.open_gate(),
@@ -182,6 +190,14 @@ fn act(sh: &Shared, ui: &mut Ui, d: Do) {
                     }
                 }
                 Do::Forget(id) => s.forget(&id),
+                Do::Quick(on) => {
+                    s.set.quick = on;
+                    s.save(&cx);
+                    s.quick_off(&cx, false);
+                    if on && s.net != Net::Off {
+                        s.quick_on();
+                    }
+                }
                 _ => {}
             }
         }
@@ -213,6 +229,7 @@ fn left(s: &mut State, ui: &mut Ui, mut a: Rect, todo: &mut Vec<Do>) {
                 let left = t.saturating_duration_since(ui.now).as_secs().div_ceil(60).max(1);
                 format!("Everyone nearby sees it for {left} more {}", if left == 1 { "minute" } else { "minutes" })
             }
+            _ if s.quick.is_some() => "Android phones and paired devices see it".into(),
             _ => "Only paired devices see it".into(),
         };
         ui.titled(r, &s.set.shown_name(), &about);
@@ -269,13 +286,13 @@ fn welcome(s: &State, ui: &mut Ui, a: Rect, todo: &mut Vec<Do>) {
     let b = rect(c.cx() - 32.0, c.y - 4.0 * k, 64.0, 64.0);
     ui.p.fill(b, 20.0, ui.pal.accent.alpha(0.16 + 0.1 * k.clamp(0.0, 1.0)));
     ui.icon(b, icons::SEND, 26.0, ui.pal.accent);
-    ui.text_center(rect(c.x, c.y + 80.0, c.w, 24.0), "Send files to PCs nearby", 16.0, 600, ui.pal.text);
+    ui.text_center(rect(c.x, c.y + 80.0, c.w, 24.0), "Send files to phones and PCs", 16.0, 600, ui.pal.text);
     let (about, col): (&str, _) = match &s.net {
         Net::Failed(e) => {
             ui.tip(rect(c.x, c.y + 108.0, c.w, 40.0), &plain(e));
             ("Windows did not let Lighthouse use the network. Another program may be in the way.", ui.pal.bad)
         }
-        _ => ("Drop them on a device with Lighthouse or Rusty Files in the same network. No account, no cloud.", ui.pal.dim),
+        _ => ("Android phones use their own Quick Share, PCs use Cove, all in the same Wi-Fi. No account, no cloud.", ui.pal.dim),
     };
     middle(ui, rect(c.x, c.y + 108.0, c.w, 40.0), about, 13.0, col);
     if ui.primary("on", rect(c.cx() - 70.0, c.y + 160.0, 140.0, 36.0), if s.net == Net::Off { "Turn on" } else { "Try again" }) {
@@ -317,22 +334,23 @@ fn bottom(s: &mut State, ui: &mut Ui, a: &mut Rect, todo: &mut Vec<Do>) {
 }
 
 fn list(s: &State, ui: &mut Ui, a: Rect, todo: &mut Vec<Do>) {
+    let devices = s.devices();
     let ready = !s.pending.is_empty();
-    let peers = s.peers.len().max(1) as f32 * (ROW + 6.0) + if s.peers.is_empty() { 26.0 } else { 0.0 };
+    let peers = devices.len().max(1) as f32 * (ROW + 6.0) + if devices.is_empty() { 26.0 } else { 0.0 };
     let shown: Vec<&Move> = s.moves.iter().filter(|m| !matches!(m.stage, Stage::Asking(_))).collect();
     let head = if shown.is_empty() { 0.0 } else { 44.0 };
     let high = peers + head + shown.len() as f32 * (ROW + 10.0);
     ui.scroll("list", a, high, |ui, mut c| {
         c.w -= if high > a.h { 12.0 } else { 0.0 };
-        if s.peers.is_empty() {
+        if devices.is_empty() {
             let r = c.cut_top(peers - 6.0);
             ui.p.fill(r, lh_kit::ui::CARD, ui.pal.well);
             ui.icon(rect(r.x + 16.0, r.y, 24.0, r.h), icons::WIFI, 20.0, ui.pal.faint);
             ui.label(rect(r.x + 54.0, r.y + 13.0, r.w - 66.0, 20.0), if s.net == Net::Starting { "Starting…" } else { "Looking for devices" });
-            ui.text_wrap(rect(r.x + 54.0, r.y + 34.0, r.w - 66.0, 36.0), "Turn on sharing on the other PC too, and let everyone see it for a moment.", 12.5, 400, ui.pal.dim);
+            ui.text_wrap(rect(r.x + 54.0, r.y + 34.0, r.w - 66.0, 36.0), "On a phone, share with Quick Share, or open its Quick Share screen to receive. On a PC, turn on sharing.", 12.5, 400, ui.pal.dim);
             c.cut_top(6.0);
         }
-        for p in &s.peers {
+        for p in &devices {
             let r = c.cut_top(ROW);
             c.cut_top(6.0);
             ui.scoped(&p.id, |ui| {
@@ -345,18 +363,19 @@ fn list(s: &State, ui: &mut Ui, a: Rect, todo: &mut Vec<Do>) {
                 let mut i = r.inset(12.0, 0.0);
                 let b = i.cut_left(36.0).center(36.0, 36.0);
                 ui.p.fill(b, 11.0, ui.pal.accent.alpha(0.14));
-                ui.icon(b, icons::PC, 17.0, ui.pal.accent);
+                ui.icon(b, if p.os == "android" { icons::PHONE } else { icons::PC }, 17.0, ui.pal.accent);
                 i.cut_left(12.0);
+                let quick = p.id.starts_with("quick:");
                 let mut pair = false;
                 if ready || over {
                     let g = i.cut_right(24.0);
                     ui.icon(g, icons::SEND, 16.0, ui.pal.accent);
                 } else {
                     let g = i.cut_right(32.0).center(32.0, 32.0);
-                    if ui.icon_button("more", g, icons::MORE, "") {
+                    if !quick && ui.icon_button("more", g, icons::MORE, "") {
                         todo.push(Do::DeviceMenu(p.id.clone()));
                     }
-                    if !p.trusted {
+                    if !p.trusted && !quick {
                         i.cut_right(4.0);
                         let g = i.cut_right(64.0).center(64.0, 30.0);
                         pair = ui.button("pair", g, "Pair");
@@ -366,6 +385,7 @@ fn list(s: &State, ui: &mut Ui, a: Rect, todo: &mut Vec<Do>) {
                     (_, true) => "Asking the device…",
                     (true, _) => "Paired",
                     _ => match p.os.as_str() {
+                        "android" | "quick" => "Quick Share",
                         "macos" => "Mac, not paired",
                         "linux" => "Linux PC, not paired",
                         _ => "Not paired",
@@ -377,7 +397,7 @@ fn list(s: &State, ui: &mut Ui, a: Rect, todo: &mut Vec<Do>) {
                     todo.push(Do::Send(p.id.clone(), v));
                 } else if pair {
                     todo.push(Do::Pair(p.id.clone()));
-                } else if a.right {
+                } else if a.right && !quick {
                     todo.push(Do::DeviceMenu(p.id.clone()));
                 } else if a.clicked && ready {
                     todo.push(Do::Send(p.id.clone(), s.pending.clone()));
@@ -404,7 +424,7 @@ fn list(s: &State, ui: &mut Ui, a: Rect, todo: &mut Vec<Do>) {
             ui.scoped(("move", m.id), |ui| transfer(ui, r, m, todo));
         }
     });
-    if s.peers.is_empty() || ready {
+    if devices.is_empty() || ready {
         return;
     }
     // Only while there is room for it.
@@ -446,7 +466,7 @@ fn transfer(ui: &mut Ui, r: Rect, m: &Move, todo: &mut Vec<Do>) {
     }
     let who = format!("{} {}", if m.incoming { "From" } else { "To" }, m.who);
     let about = match &m.stage {
-        Stage::Waiting => format!("{who}, waiting for a yes there"),
+        Stage::Waiting => format!("{who}, waiting for a yes there{}", m.code.as_ref().map(|c| format!(", code {c}")).unwrap_or_default()),
         Stage::Going => {
             let speed = if m.rate.bps > 0.0 { format!(", {}/s", bytes(m.rate.bps as u64)) } else { String::new() };
             format!("{who}, {} of {}{speed}", bytes(m.done), bytes(m.total))
@@ -613,7 +633,7 @@ fn options(s: &mut State, ui: &mut Ui, todo: &mut Vec<Do>) {
     h.cut_left(6.0);
     ui.heading(h, "Options");
     a.cut_top(8.0);
-    let high = 5.0 * 68.0 + if s.trusted.is_empty() { 0.0 } else { 44.0 + s.trusted.len() as f32 * 54.0 };
+    let high = 6.0 * 68.0 + if s.trusted.is_empty() { 0.0 } else { 44.0 + s.trusted.len() as f32 * 54.0 };
     ui.scroll("options", a, high, |ui, mut c| {
         c.w = (c.w - 12.0).min(640.0);
         let line = |ui: &mut Ui, c: &mut Rect| {
@@ -654,6 +674,12 @@ fn options(s: &mut State, ui: &mut Ui, todo: &mut Vec<Do>) {
         c.cut_top(8.0);
         if ui.switch_row("trust", r, "Take files from paired devices without asking", "Everyone else is always asked about.", &mut s.set.trust) {
             todo.push(Do::Renew);
+        }
+        let r = c.cut_top(60.0);
+        c.cut_top(8.0);
+        let mut on = s.set.quick;
+        if ui.switch_row("quick", r, "Android's Quick Share", "Phones in the same Wi-Fi see this PC while sharing is on. You are always asked.", &mut on) {
+            todo.push(Do::Quick(on));
         }
         let r = c.cut_top(60.0);
         c.cut_top(8.0);
