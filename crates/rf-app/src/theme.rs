@@ -1034,3 +1034,27 @@ mod tests {
 pub fn popup_display(owner: &Window, cx: &App) -> Option<DisplayId> {
     owner.display(cx).map(|d| d.id())
 }
+
+/// The room a popup of `owner` opened at `at` (screen coordinates) has: its display without the taskbar, or whatever other bar holds
+/// an edge of it, because a bar stays on top and would cover the end of a menu. A popup that is opened on such a bar itself has the
+/// whole display.
+pub fn popup_area(owner: &Window, at: Point<Pixels>, cx: &App) -> Option<Bounds<Pixels>> {
+    owner.display(cx).map(|d| room_at(d.bounds(), d.visible_bounds(), at))
+}
+
+fn room_at(all: Bounds<Pixels>, free: Bounds<Pixels>, at: Point<Pixels>) -> Bounds<Pixels> {
+    if free.contains(&at) { free } else { all }
+}
+
+#[cfg(test)]
+mod popup_area_tests {
+    use super::{Bounds, point, px, room_at, size};
+
+    #[test]
+    fn a_popup_keeps_off_the_taskbar_unless_it_was_opened_there() {
+        let all = Bounds::new(point(px(0.), px(0.)), size(px(1920.), px(1200.)));
+        let free = Bounds::new(point(px(0.), px(0.)), size(px(1920.), px(1128.)));
+        assert_eq!(room_at(all, free, point(px(166.), px(1100.))), free);
+        assert_eq!(room_at(all, free, point(px(166.), px(1150.))), all);
+    }
+}

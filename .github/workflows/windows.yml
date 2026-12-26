@@ -101,6 +101,17 @@ jobs:
           Start-Process Cove/Cove.exe
           Start-Sleep 10
           Shot reopened
+          # (a menu opened just above the taskbar: it must end above it)
+          Add-Type -Name Mouse -Namespace Test -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);'
+          $work = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+          [Test.Mouse]::SetCursorPos(120, $work.Bottom - 30) | Out-Null
+          Start-Sleep 1
+          [Test.Mouse]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero)
+          [Test.Mouse]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero)
+          Start-Sleep 3
+          Shot menu
+          "work area: $work" | Set-Content pictures/menu.txt
+          [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
           # (Quick Share: is Cove's found in the network, by another program?)
           Start-Process target/tools/x86_64-pc-windows-msvc/release/examples/peer.exe -ArgumentList 'look' -RedirectStandardOutput pictures/quick.txt -RedirectStandardError pictures/quick-err.txt -NoNewWindow
           foreach ($page in 'open', 'net', 'share', 'walls') {

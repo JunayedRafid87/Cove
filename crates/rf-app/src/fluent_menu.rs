@@ -497,7 +497,7 @@ fn show_ex(
     // menu inside the window.
     if !in_window_menus() {
         let anchor = window.bounds().origin + pos;
-        let area = window.display(cx).map(|d| d.bounds()).unwrap_or_else(|| window.bounds());
+        let area = theme::popup_area(window, anchor, cx).unwrap_or_else(|| window.bounds());
         let display = crate::theme::popup_display(window, cx);
         let wins: Wins = Default::default();
         view.update(cx, |m, _| m.popup = Some(PopupState { anchor, area, display, wins: wins.clone() }));

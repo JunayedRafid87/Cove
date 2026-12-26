@@ -8372,7 +8372,7 @@ impl FolderView {
             let work = window
                 .display(cx)
                 .map(|d| {
-                    let b = d.bounds();
+                    let b = d.visible_bounds();
                     rf_win::dock::layout::Rect {
                         left: (f32::from(b.origin.x) * scale).round() as i32,
                         top: (f32::from(b.origin.y) * scale).round() as i32,

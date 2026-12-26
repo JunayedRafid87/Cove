@@ -28,6 +28,11 @@ pub fn renamed(s: &str) -> Option<String> {
             out.push_str(&s[from..i]);
             out.push_str(NAME);
             from = end;
+            // ("rustyfiles' desktop": the new name does not end in s)
+            if s[end..].starts_with("' ") {
+                out.push_str("'s");
+                from += 1;
+            }
         }
     }
     (from > 0).then(|| out + &s[from..])
@@ -41,6 +46,7 @@ mod tests {
     fn only_the_name_is_replaced() {
         assert_eq!(renamed("Restart rustyfiles.").as_deref(), Some("Restart Cove."));
         assert_eq!(renamed("RustyFiles'ın teması, rustyfiles").as_deref(), Some("Cove'ın teması, Cove"));
+        assert_eq!(renamed("From now on rustyfiles' dock opens").as_deref(), Some("From now on Cove's dock opens"));
         for s in ["C:\\x\\rustyfiles.exe", "rustyfiles.com", "gelenmedya/rustyfiles", "RUSTYFILES_DESKTOP_DIR", "rustyfiles-elevated.exe", "rustyfiles --state", "Files"] {
             assert_eq!(renamed(s), None, "{s}");
         }

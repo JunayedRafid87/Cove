@@ -66,7 +66,7 @@ pub fn toggle(key: &'static str, pos: Point<Pixels>, width: f32, body: Body, exp
     let x = f32::from(pos.x).min(vw - width - 8.).max(8.);
     let mut origin = owner.bounds().origin + point(px(x), pos.y);
     // and inside the owner's display: a window that reaches over onto the next monitor must not take its flyout there (issue 47)
-    if let Some(area) = owner.display(cx).map(|d| d.bounds()) {
+    if let Some(area) = crate::theme::popup_area(owner, origin, cx) {
         let right = area.origin.x + area.size.width - px(width + 8.);
         origin.x = origin.x.min(right).max(area.origin.x + px(8.));
     }

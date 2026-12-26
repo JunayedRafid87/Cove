@@ -288,7 +288,7 @@ fn open(key: SharedString, field: Bounds<Pixels>, choices: Vec<Choice>, window: 
     let h = list_h + 2. * m.pad_y + if search { search_h() } else { 0. };
 
     let win = window.bounds();
-    let area = window.display(cx).map(|d| d.bounds()).unwrap_or(win);
+    let area = theme::popup_area(window, win.origin + field.origin, cx).unwrap_or(win);
     let (ax, ay) = (f32::from(area.origin.x), f32::from(area.origin.y));
     let (right, bottom) = (ax + f32::from(area.size.width), ay + f32::from(area.size.height));
     let fx = f32::from(win.origin.x + field.origin.x);
