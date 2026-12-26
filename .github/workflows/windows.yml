@@ -1,0 +1,98 @@
+name: Windows build
+
+# The x64 build of the original's release.yml, without its installer, signing and publishing. The program files are put in one
+# artifact. They are not packed with Velopack, so there is no installed-copy record for the original project's updates to replace.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch:
+
+# (the tested program and its pictures are also put on the branch `pictures`)
+permissions:
+  contents: write
+
+# (a newer push replaces a build still running)
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+      - name: Build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: release-x64
+      - name: Build
+        run: cargo build --release --locked -p rf-app -p rf-dialog -p rf-shellguard -p rf-elevate -p rf-launcher
+      - name: Collect files
+        # (the original's portable layout: settings go to data\ beside current\, because of the .portable file)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory Cove/current | Out-Null
+          New-Item -ItemType File Cove/.portable | Out-Null
+          $a = 'target/release'
+          Copy-Item "$a/rustyfiles-launcher.exe" Cove/Cove.exe
+          Copy-Item "$a/rustyfiles.exe", "$a/directlook.exe", "$a/rustyfiles-shellguard.exe", "$a/rustyfiles-elevated.exe", "$a/rustyfiles_dialog.dll", LICENSE, THIRD-PARTY-NOTICES.md Cove/current
+      - name: Start it
+        # (a build that cannot open its window and stay open is not handed out)
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          New-Item -ItemType Directory pictures, C:/Sample/Photos, C:/Sample/Work -Force | Out-Null
+          Set-Content C:/Sample/Notes.txt 'Hello from Cove'
+          Set-Content C:/Sample/Work/plan.md '# Plan'
+          Copy-Item C:/Windows/System32/notepad.exe C:/Sample/
+          Compress-Archive C:/Sample/Work, C:/Sample/Notes.txt C:/Sample/Archive.zip -Force
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          function Shot($name) {
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size)
+            $bmp.Save("$pwd/pictures/$name.png")
+          }
+          Start-Process Cove/Cove.exe
+          Start-Sleep 25
+          Shot home
+          foreach ($step in @(@('folder', 'C:\Sample'), @('archive', 'C:\Sample\Archive.zip'), @('system', 'C:\Windows'))) {
+            Start-Process Cove/current/rustyfiles.exe -ArgumentList $step[1]
+            Start-Sleep 8
+            Shot $step[0]
+          }
+          $p = Get-Process rustyfiles -ErrorAction SilentlyContinue
+          $p | Format-Table Id, MainWindowTitle, StartTime, WorkingSet64, PrivateMemorySize64 | Out-String -Width 200 | Tee-Object pictures/processes.txt
+          Get-ChildItem Cove -Recurse -File | Format-Table Length, FullName | Out-String -Width 200 | Add-Content pictures/processes.txt
+          Copy-Item Cove/data/*.log, Cove/data/logs/* pictures -ErrorAction SilentlyContinue
+          $p | Stop-Process -Force
+          Start-Sleep 2
+          Remove-Item Cove/data -Recurse -Force -ErrorAction SilentlyContinue
+          if (-not $p) { throw 'Cove did not stay open' }
+      - name: Put it on the branch pictures
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory out | Out-Null
+          Copy-Item pictures/* out -ErrorAction SilentlyContinue
+          if (Test-Path Cove/Cove.exe) { tar.exe -a -c -f out/Cove.zip Cove }
+          Set-Content out/commit.txt $env:GITHUB_SHA
+          Set-Location out
+          git init -q
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -q -m "Build of $env:GITHUB_SHA"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/$env:GITHUB_REPOSITORY" HEAD:pictures
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Cove-windows-x64
+          path: Cove
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
